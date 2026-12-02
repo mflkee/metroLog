@@ -80,12 +80,14 @@ function TaskCard({ task }: { task: TaskListItem }) {
 }
 
 function DraggableTaskCard({
+  crossColumn,
   dragging,
   placeholderHeight,
   task,
   onMoveBy,
   shouldSuppressClick,
 }: {
+  crossColumn: boolean;
   dragging: boolean;
   placeholderHeight: number | null;
   task: TaskListItem;
@@ -109,7 +111,8 @@ function DraggableTaskCard({
         ref={setNodeRef}
         className="rounded-2xl border border-dashed border-line"
         data-drag-key={task.id}
-        data-flip-key={task.id}
+        data-flip-key={crossColumn ? undefined : task.id}
+        data-flip-ignore={crossColumn ? "true" : undefined}
         style={placeholderHeight ? { height: placeholderHeight } : { height: 84 }}
       />
     );
@@ -162,7 +165,7 @@ function DraggableTaskCard({
 
 function BoardColumn({
   count,
-  dragging,
+  crossColumn,
   draggingTaskId,
   placeholderHeight,
   shouldSuppressClick,
@@ -171,7 +174,7 @@ function BoardColumn({
   onMoveBy,
 }: {
   count: number;
-  dragging: boolean;
+  crossColumn: boolean;
   draggingTaskId: number | null;
   placeholderHeight: number | null;
   shouldSuppressClick: (taskId: number) => boolean;
@@ -179,7 +182,7 @@ function BoardColumn({
   tasks: TaskListItem[];
   onMoveBy: (taskId: number, delta: number) => void;
 }) {
-  const { isOver, setNodeRef } = useDroppable({ id: status });
+  const { setNodeRef } = useDroppable({ id: status });
 
   return (
     <div
@@ -197,6 +200,7 @@ function BoardColumn({
         {tasks.map((task) => (
           <DraggableTaskCard
             key={task.id}
+            crossColumn={crossColumn}
             dragging={task.id === draggingTaskId}
             placeholderHeight={placeholderHeight}
             task={task}
@@ -204,9 +208,6 @@ function BoardColumn({
             shouldSuppressClick={shouldSuppressClick}
           />
         ))}
-        {isOver && dragging ? (
-          <div className="h-24 rounded-2xl border border-dashed border-line" aria-hidden="true" />
-        ) : null}
       </div>
     </div>
   );
@@ -227,7 +228,10 @@ export function TasksPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
   const justDraggedTaskRef = useRef<number | null>(null);
+  const dragSourceStatusRef = useRef<TaskStatus | null>(null);
   const [optimisticStatus, setOptimisticStatus] = useState<Record<number, TaskStatus>>({});
+  /** The column the dragged card is currently hovering, while it is still in its source column. */
+  const [dragPreviewStatus, setDragPreviewStatus] = useState<TaskStatus | null>(null);
 
   const foldersQuery = useQuery({
     queryKey: ["equipment-folders"],
@@ -281,6 +285,11 @@ export function TasksPage() {
   const tasks = useMemo(() => tasksQuery.data?.items ?? [], [tasksQuery.data?.items]);
   // A drop lands the card immediately; the optimistic status is dropped once the server agrees.
   function taskStatusOf(task: TaskListItem): TaskStatus {
+    // While dragging across columns, the card is rendered in the hovered column as the single
+    // dashed slot. It is not a saved status yet: a cancel puts it back into the source column.
+    if (task.id === activeTaskId && dragPreviewStatus) {
+      return dragPreviewStatus;
+    }
     const optimistic = optimisticStatus[task.id];
     return optimistic && optimistic !== task.status ? optimistic : task.status;
   }
@@ -294,7 +303,7 @@ export function TasksPage() {
   const statusById = useMemo(
     () => new Map(tasks.map((task) => [task.id, taskStatusOf(task)])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, optimisticStatus],
+    [tasks, optimisticStatus, activeTaskId, dragPreviewStatus],
   );
   const orderedTasks = useMemo(() => {
     if (!boardOrderOverride || boardOrderOverride.stamp !== tasksQuery.dataUpdatedAt) {
@@ -343,6 +352,7 @@ export function TasksPage() {
       });
     },
     onCommit: (subsetOrder) => reorderBoardMutation.mutate(subsetOrder),
+    layoutKey: `${activeTaskId ?? ""}:${dragPreviewStatus ?? ""}`,
   });
 
   useEffect(() => {
@@ -367,17 +377,35 @@ export function TasksPage() {
   );
 
   function handleDragStart(event: DragStartEvent) {
-    setActiveTaskId(Number(event.active.id));
+    const taskId = Number(event.active.id);
+    dragSourceStatusRef.current = statusById.get(taskId) ?? null;
+    setDragPreviewStatus(null);
+    setActiveTaskId(taskId);
     boardDrag.handleDragStart(event);
   }
 
   function handleDragMove(event: DragMoveEvent) {
+    const overId = event.over?.id;
+    const overStatus =
+      typeof overId === "string" && BOARD_STATUSES.includes(overId as TaskStatus)
+        ? (overId as TaskStatus)
+        : null;
+
+    if (overStatus && overStatus !== dragSourceStatusRef.current) {
+      // Crossing columns: the card is rendered as a dashed slot in the hovered column, and the
+      // source column closes the gap at once. Same-column reordering is paused while crossing.
+      setDragPreviewStatus(overStatus);
+      return;
+    }
+
+    setDragPreviewStatus(null);
     boardDrag.handleDragMove(event);
   }
 
   function handleDragEnd(event: DragEndEvent) {
     justDraggedTaskRef.current = Number(event.active.id);
     setActiveTaskId(null);
+    setDragPreviewStatus(null);
 
     const drop = resolveBoardDrop(event.active.id, event.over?.id, orderedTasks);
     if (drop) {
@@ -394,6 +422,7 @@ export function TasksPage() {
   function handleDragCancel() {
     justDraggedTaskRef.current = activeTaskId;
     setActiveTaskId(null);
+    setDragPreviewStatus(null);
     boardDrag.handleDragCancel();
   }
 
@@ -526,7 +555,7 @@ export function TasksPage() {
               return (
                 <BoardColumn
                   count={columnTasks.length}
-                  dragging={activeTaskId !== null}
+                  crossColumn={dragPreviewStatus !== null}
                   draggingTaskId={activeTaskId}
                   key={status}
                   placeholderHeight={

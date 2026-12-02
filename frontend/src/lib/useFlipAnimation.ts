@@ -21,16 +21,23 @@ export function useFlipAnimation(
     if (!container) {
       return;
     }
-    const nodes = Array.from(container.querySelectorAll<HTMLElement>("[data-flip-key]"));
-    if (!nodes.length) {
+    const allNodes = Array.from(container.querySelectorAll<HTMLElement>("[data-flip-key]"));
+    if (!allNodes.length) {
       previous.current = new Map();
       return;
     }
 
     // Read the new positions with our own transforms cleared, so the measurement is the layout.
-    for (const node of nodes) {
+    // An element may opt out of the glide (`data-flip-ignore`): the dragged placeholder is moved
+    // to the hovered column by the drag itself, and letting it fly there would add a second ghost.
+    for (const node of allNodes) {
       node.style.transition = "none";
       node.style.transform = "";
+    }
+    const nodes = allNodes.filter((node) => !node.hasAttribute("data-flip-ignore"));
+    if (!nodes.length) {
+      previous.current = new Map();
+      return;
     }
 
     const next = new Map<string, DOMRect>();

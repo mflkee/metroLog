@@ -19,6 +19,11 @@ type DragReorderOptions<T extends string | number> = {
    * order of that subset, which the caller merges back with `applySubsetOrder`.
    */
   subsetOf?: (activeKey: T, order: T[]) => T[];
+  /**
+   * Extra layout state that changes while the order does not — the board's hovered column, for
+   * example. It makes FLIP animate the cards that make room for the dragged one.
+   */
+  layoutKey?: string;
 };
 
 type DragReorderResult<T extends string | number> = {
@@ -81,6 +86,7 @@ export function useDragReorder<T extends string | number>({
   onChange,
   onCommit,
   subsetOf,
+  layoutKey,
 }: DragReorderOptions<T>): DragReorderResult<T> {
   const [activeKey, setActiveKey] = useState<T | null>(null);
   const [activeRect, setActiveRect] = useState<DragRect | null>(null);
@@ -93,7 +99,7 @@ export function useDragReorder<T extends string | number>({
   const justDraggedRef = useRef<T | null>(null);
   latestRef.current = order;
 
-  useFlipAnimation(containerRef, keysOf(order).join("|"));
+  useFlipAnimation(containerRef, `${keysOf(order).join("|")}|${layoutKey ?? ""}`);
 
   function handleDragStart(event: DragStartEvent) {
     const key = event.active.id as T;

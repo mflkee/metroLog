@@ -82,6 +82,8 @@ export type ArshinSearchFilters = {
   verificationDate?: string;
   validDate?: string;
   year?: number | null;
+  /** Search every verification year (SI) or manufacture year (ESI). */
+  allYears?: boolean;
   maxResults?: number | null;
 };
 
@@ -321,7 +323,9 @@ function buildArshinSearchRequest(filters: ArshinSearchFilters): Record<string, 
   if (filters.validDate?.trim()) {
     body.valid_date = filters.validDate.trim();
   }
-  if (typeof filters.year === "number" && Number.isFinite(filters.year)) {
+  if (filters.allYears) {
+    body.all_years = true;
+  } else if (typeof filters.year === "number" && Number.isFinite(filters.year)) {
     body.year = filters.year;
   }
   if (typeof filters.maxResults === "number" && Number.isFinite(filters.maxResults)) {

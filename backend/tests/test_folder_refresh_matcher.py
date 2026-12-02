@@ -94,9 +94,8 @@ def _detail(vri_id: str, certificate_number: str, vrf_date: str, valid_date: str
 
 
 def _install_fake_arshin(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Emulate Arshin: the certificate lookup is year-scoped, while the
-    instrument-parameter lookup without a year returns the latest applicable
-    record (which may be a re-verification done long before expiry)."""
+    """Emulate Arshin: a certificate lookup and an instrument lookup both search all years
+    because the matcher sends the open `verification_date_start` range and no `year`."""
 
     async def fake_search_records(
         self: ArshinClient,
@@ -106,15 +105,14 @@ def _install_fake_arshin(monkeypatch: pytest.MonkeyPatch) -> None:
         max_results: int = 200,
     ) -> list[dict[str, Any]]:
         assert registry_kind == ArshinRegistryKind.SI
+        assert params.get("year") is None
+        assert params.get("verification_date_start") == "1900-01-01"
 
         if params.get("result_docnum") == OLD_CERT:
-            return [_old_record()] if params.get("year") == "2025" else []
+            return [_old_record()]
 
         if params.get("mi_number") == MI_NUMBER:
-            year = params.get("year")
-            if year is None:
-                return [_new_record()]
-            return [_new_record()] if year == "2026" else []
+            return [_new_record()]
 
         return []
 
@@ -622,7 +620,7 @@ async def test_match_si_keeps_current_certificate_when_no_newer_exists(
         registry_kind: ArshinRegistryKind = ArshinRegistryKind.SI,
         max_results: int = 200,
     ) -> list[dict[str, Any]]:
-        if params.get("result_docnum") == OLD_CERT and params.get("year") == "2025":
+        if params.get("result_docnum") == OLD_CERT:
             return [_old_record()]
         if params.get("mi_number") == MI_NUMBER:
             return [_old_record()]

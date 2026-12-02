@@ -488,12 +488,14 @@ SemVer `MAJOR.MINOR.PATCH`. **Единый источник** — `version` в
 | `GET /mieta?rows=...&start=...` | ESI list search (fast path) |
 | `GET /vri/{vri_id}` | Detail fetch (SI + ESI modules) |
 
+⚠️ **`year=*` не поддерживается** — Аршин отвечает `400` («Некорректный формат значения атрибута year»); `year=all`/пустой тоже нельзя, `year=0` даёт 0 записей. «Все года» для `vri` — это **не передавать `year`**, а передать `verification_date_start=1900-01-01`: при наличии фильтра по дате поверки Аршин не подставляет текущий год. Явный `year` вместе с датой всё равно сужает выдачу (дата 2021 + `year=2026` → 0), поэтому при поиске по дате год не отправлять. Для `mieta` «все года» — просто не передавать `year` (там это год выпуска, и без него поиск идёт по всем годам). Широкая выдача «все года» тяжёлая (~7–10 с и риск `408`), поэтому это уточнение к фильтру, а не самостоятельный фильтр.
+
 **Flows:**
 - **SI onboarding**: search `vri` by certificate/registry/org params → select result → fetch `vri/{id}` detail → create `Equipment` + `SIVerification`.
 - **ESI onboarding**: search `mieta` by certificate number (fast) → fallback to `vri` search by certificate → select result → fetch `vri/{id}` detail → create `Equipment` + internal modules auto-synced from Arshin.
 - **ESI composition**: internal modules are read-only (synced from Arshin); external modules are manually added/edited/deleted via API.
 - **Folder refresh**: two-stage matching (`folder_refresh_matcher.py`):
-  1. Stage 1: lookup by `result_docnum` (certificate) + year.
+  1. Stage 1: lookup by `result_docnum` (certificate) across all years — no `year`, plus `verification_date_start=1900-01-01`.
   2. Stage 2: if no newer cert, search by instrument params (`mit_number`, `mi_number`) with optional relaxation of `modification`/`notation`.
   - Results in `UPDATED`, `UPDATED_UNCERTAIN`, `UNCHANGED`, `NOT_FOUND`, `ERROR`.
   - ⚠️ **Грабля: заводской номер в Аршине пишут по-разному в разных поверках**, а фильтр `mi_number` в ФГИС — точное совпадение без частичного поиска (`19011936` и `21202377` дают 0 записей). Поэтому stage 2 сначала пробует номер как записан, затем его варианты написания (пробелы вокруг разделителей, буквы в другом алфавите — `C133358228` против `С133358228`), и только потом поиск **без** номера (`mit_number` + модификация) с локальной проверкой: равенство после нормализации — уверенное совпадение, равенство **только по цифрам** (`418007` против `L418007`) — строка `UPDATED_UNCERTAIN`, её применяет человек галочкой. Без этого обновление молча писало «Новая запись не найдена» для приборов, у которых новая поверка в Аршине уже есть (случаи 888/880/881/894, 2642, 904 — 16.10.2026).

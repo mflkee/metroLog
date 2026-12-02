@@ -15,7 +15,10 @@ from app.schemas.arshin import (
     ArshinVriDetailRead,
 )
 from app.schemas.equipment import SIVerificationCreateRequest
-from app.services.arshin_service import ArshinService
+from app.services.arshin_service import (
+    ARSHIN_ALL_YEARS_VERIFICATION_DATE_START,
+    ArshinService,
+)
 
 SERIAL_MATCH_EXACT = "exact"
 SERIAL_MATCH_CONFIDENT = "confident"
@@ -60,7 +63,6 @@ _CERTAIN_SERIAL_MATCHES = frozenset({SERIAL_MATCH_EXACT, SERIAL_MATCH_CONFIDENT}
 class _Stage2Attempt:
     """One stage-2 query. ``None`` in a filter field means "do not send it"."""
 
-    year: int | None
     serial: str | None
     modification: str | None
     notation: str | None
@@ -215,12 +217,10 @@ class FolderRefreshMatcher:
                 notes="По текущему свидетельству эталонная запись Аршина не найдена.",
             )
 
-        verification_year = _extract_record_year(matched_vri_result.verification_date)
         esi_results = await self.arshin.search(
             payload=ArshinSearchRequest(
                 registry_kind=ArshinRegistryKind.ESI,
                 certificate_number=matched_vri_result.result_docnum,
-                year=verification_year,
             )
         )
         matched_esi_result = _select_esi_result(
@@ -317,18 +317,8 @@ class FolderRefreshMatcher:
         if not normalized_certificate:
             return None, None
 
-        verification_year = current_verification_date.year if current_verification_date else None
-        valid_until_year = current_valid_date.year if current_valid_date else None
-        if verification_year is None and valid_until_year is not None:
-            verification_year = max(valid_until_year - 1, 1900)
-        if verification_year is None:
-            verification_year = datetime.now(tz=UTC).year
-
-        stage1_records = await self._run_stage1_lookup_sequence(
+        stage1_records = await self._search_by_certificate_all_years(
             certificate_number=normalized_certificate,
-            stage1_year=verification_year,
-            requested_year=current_verification_date.year if current_verification_date else None,
-            valid_until_year=valid_until_year,
         )
         if not stage1_records:
             return None, None
@@ -339,12 +329,6 @@ class FolderRefreshMatcher:
 
         selected_stage1_docnum = _normalize_certificate_number(
             _normalize_value(selected_stage1_record.get("result_docnum"))
-        )
-        target_year = _determine_stage2_year(
-            stage1_year=verification_year,
-            requested_year=current_verification_date.year if current_verification_date else None,
-            valid_until_year=valid_until_year,
-            selected_record=selected_stage1_record,
         )
 
         mit_number = _normalize_value(selected_stage1_record.get("mit_number"))
@@ -369,7 +353,6 @@ class FolderRefreshMatcher:
         serial_candidates = 0
 
         for attempt in _build_stage2_attempts(
-            target_year=target_year,
             mi_number=mi_number,
             mi_modification=mi_modification,
             mit_notation=mit_notation,
@@ -380,7 +363,6 @@ class FolderRefreshMatcher:
                 mit_notation=attempt.notation,
                 mi_modification=attempt.modification,
                 mi_number=attempt.serial,
-                year=attempt.year,
             )
             if not attempt_records:
                 continue
@@ -506,7 +488,10 @@ class FolderRefreshMatcher:
         candidates: dict[str, dict[str, Any]] = {}
         for spelling in spellings:
             records = await self.client.search_records(
-                params={"mi_number": spelling},
+                params={
+                    "mi_number": spelling,
+                    "verification_date_start": ARSHIN_ALL_YEARS_VERIFICATION_DATE_START,
+                },
                 registry_kind=ArshinRegistryKind.SI,
                 max_results=SERIAL_INSTRUMENT_PROBE_MAX_RESULTS,
             )
@@ -546,44 +531,23 @@ class FolderRefreshMatcher:
 
         return list(candidates.values()), [instruments[key] for key in instruments]
 
-    async def _run_stage1_lookup_sequence(
+    async def _search_by_certificate_all_years(
         self,
         *,
         certificate_number: str,
-        stage1_year: int,
-        requested_year: int | None,
-        valid_until_year: int | None,
     ) -> list[dict[str, Any]]:
-        attempted_years: list[int] = []
-        stage1_records: list[dict[str, Any]] = []
-        candidate_years = [stage1_year]
-        if requested_year is not None and requested_year not in candidate_years:
-            candidate_years.append(requested_year)
-        if valid_until_year is not None:
-            fallback_year = max(valid_until_year - 1, 1900)
-            if fallback_year not in candidate_years:
-                candidate_years.append(fallback_year)
+        """Find a certificate in one query, regardless of the year of verification.
 
-        for candidate_year in candidate_years:
-            attempted_years.append(candidate_year)
-            results = await self._search_by_certificate_and_year(
-                certificate_number=certificate_number,
-                year=candidate_year,
-            )
-            if results:
-                stage1_records = results
-                break
+        A certificate number carries a date, but relying on it was brittle: some numbers do
+        not parse, and Arshin otherwise defaults `vri` to the current year.  The open
+        verification-date range is the supported "all years" query.
+        """
 
-        return stage1_records
-
-    async def _search_by_certificate_and_year(
-        self,
-        *,
-        certificate_number: str,
-        year: int,
-    ) -> list[dict[str, Any]]:
         return await self.client.search_records(
-            params={"result_docnum": certificate_number, "year": str(year)},
+            params={
+                "result_docnum": certificate_number,
+                "verification_date_start": ARSHIN_ALL_YEARS_VERIFICATION_DATE_START,
+            },
             registry_kind=ArshinRegistryKind.SI,
             max_results=20,
         )
@@ -596,7 +560,6 @@ class FolderRefreshMatcher:
         mit_notation: str | None,
         mi_modification: str | None,
         mi_number: str | None,
-        year: int | None,
     ) -> list[dict[str, Any]]:
         params: dict[str, str] = {}
         if mit_number:
@@ -609,15 +572,18 @@ class FolderRefreshMatcher:
             params["mi_modification"] = mi_modification
         if mi_number:
             params["mi_number"] = mi_number
-        if year is not None:
-            params["year"] = str(year)
         if not params:
             return []
+
+        params["verification_date_start"] = ARSHIN_ALL_YEARS_VERIFICATION_DATE_START
 
         return await self.client.search_records(
             params=params,
             registry_kind=ArshinRegistryKind.SI,
-            max_results=50,
+            # All-years searches can return more records than the old year-scoped ones.  The
+            # serial/modification filters keep the usual attempt small; the bound only
+            # matters for the final type-wide fallback.
+            max_results=200,
         )
 
 
@@ -694,60 +660,21 @@ def _select_esi_result(
     return results[0] if results else None
 
 
-def _determine_stage2_year(
-    *,
-    stage1_year: int | None,
-    requested_year: int | None,
-    valid_until_year: int | None,
-    selected_record: dict[str, Any],
-) -> int | None:
-    candidate_dates = [
-        _coerce_datetime(selected_record.get("valid_date")),
-        _coerce_datetime(selected_record.get("validity_date")),
-        _coerce_datetime(selected_record.get("valid_until")),
-        _coerce_datetime(selected_record.get("verification_date")),
-    ]
-    for candidate in candidate_dates:
-        if candidate is not None:
-            return candidate.year
-    if valid_until_year is not None:
-        return valid_until_year
-    if requested_year is not None:
-        return requested_year
-    return stage1_year
-
-
 def _build_stage2_attempts(
     *,
-    target_year: int | None,
     mi_number: str | None,
     mi_modification: str | None,
     mit_notation: str | None,
 ) -> list[_Stage2Attempt]:
-    # The order encodes precision: the serial as recorded, then exact-query spellings of it,
-    # then serial-free queries whose records are validated locally. A yearless
-    # instrument-parameter search makes Arshin return the latest applicable verification
-    # record for the instrument, so it still finds a new certificate when the instrument was
-    # re-verified well before the previous certificate expired (досрочная поверка); the
-    # year-scoped attempts are kept from the previous behaviour as a fallback.
+    # Every query below searches all verification years: Arshin defaults `vri` to the current
+    # year unless a verification-date filter is present.  The order encodes precision: the
+    # serial as recorded, then exact-query spellings of it, then serial-free queries whose
+    # records are validated locally.  The serial-free levels are what find a re-verification
+    # done long before the previous certificate expired (досрочная поверка).
     attempts: list[_Stage2Attempt] = [
-        _Stage2Attempt(
-            year=None, serial=mi_number, modification=mi_modification, notation=mit_notation
-        ),
-        _Stage2Attempt(year=None, serial=mi_number, modification=None, notation=None),
+        _Stage2Attempt(serial=mi_number, modification=mi_modification, notation=mit_notation),
+        _Stage2Attempt(serial=mi_number, modification=None, notation=None),
     ]
-    if target_year is not None:
-        attempts.append(
-            _Stage2Attempt(
-                year=target_year,
-                serial=mi_number,
-                modification=mi_modification,
-                notation=mit_notation,
-            )
-        )
-        attempts.append(
-            _Stage2Attempt(year=target_year, serial=mi_number, modification=None, notation=None)
-        )
 
     if not mi_number:
         return _dedupe_stage2_attempts(attempts)
@@ -760,7 +687,6 @@ def _build_stage2_attempts(
     for variant in _serial_variants(mi_number):
         attempts.append(
             _Stage2Attempt(
-                year=None,
                 serial=variant,
                 modification=None,
                 notation=None,
@@ -777,27 +703,20 @@ def _build_stage2_attempts(
     for modification_variant in (mi_modification, *_spacing_variants(mi_modification or "")):
         attempts.append(
             _Stage2Attempt(
-                year=target_year,
                 serial=None,
                 modification=modification_variant,
                 notation=mit_notation,
             )
         )
-        attempts.append(
-            _Stage2Attempt(
-                year=None, serial=None, modification=modification_variant, notation=mit_notation
-            )
-        )
-    attempts.append(_Stage2Attempt(year=target_year, serial=None, modification=None, notation=None))
-    attempts.append(_Stage2Attempt(year=None, serial=None, modification=None, notation=None))
+    attempts.append(_Stage2Attempt(serial=None, modification=None, notation=None))
     return _dedupe_stage2_attempts(attempts)
 
 
 def _dedupe_stage2_attempts(attempts: list[_Stage2Attempt]) -> list[_Stage2Attempt]:
-    seen: set[tuple[int | None, str | None, str | None, str | None]] = set()
+    seen: set[tuple[str | None, str | None, str | None]] = set()
     unique: list[_Stage2Attempt] = []
     for attempt in attempts:
-        key = (attempt.year, attempt.serial, attempt.modification, attempt.notation)
+        key = (attempt.serial, attempt.modification, attempt.notation)
         if key in seen:
             continue
         seen.add(key)
@@ -1073,10 +992,6 @@ def _extract_applicability(value: Any) -> bool | None:
         if cert_num:
             return True
     return None
-
-
-def _extract_record_year(value: datetime | None) -> int | None:
-    return value.year if value else None
 
 
 def _build_match_note(result: dict[str, Any]) -> str | None:

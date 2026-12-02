@@ -3213,8 +3213,10 @@ async def test_operator_can_bulk_import_si_from_excel(
         *,
         certificate_number: str,
         year: int | None = None,
+        all_years: bool = False,
     ):
         search_calls[certificate_number] = year
+        assert all_years is (year is None)
         if certificate_number == "CERT-OK-1":
             return [
                 ArshinSearchResultRead(

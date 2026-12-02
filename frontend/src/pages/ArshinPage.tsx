@@ -103,6 +103,7 @@ type ArshinAddFormSuggestions = {
 };
 
 const ARSHIN_DEFAULT_YEAR = String(new Date().getFullYear());
+const ARSHIN_ALL_YEARS = "all";
 const ARSHIN_YEAR_FILTER_MIN = 2021;
 const ARSHIN_YEAR_OPTIONS = buildArshinYearOptions(Number(ARSHIN_DEFAULT_YEAR), ARSHIN_YEAR_FILTER_MIN);
 
@@ -123,6 +124,15 @@ const defaultSearchForm: SearchFormState = {
   validDate: "",
   year: ARSHIN_DEFAULT_YEAR,
 };
+
+/** SI searches default to the current verification year; for ESI the year is the
+ * manufacture year, so defaulting it would hide every older etalon. */
+function buildDefaultSearchForm(registryKind: ArshinRegistryKind): SearchFormState {
+  return {
+    ...defaultSearchForm,
+    year: registryKind === "ESI" ? ARSHIN_ALL_YEARS : ARSHIN_DEFAULT_YEAR,
+  };
+}
 
 const defaultAddToFolderForm: AddToFolderFormState = {
   folderId: "",
@@ -449,7 +459,7 @@ export function ArshinPage() {
     }
 
     setRegistryKind(nextKind);
-    setSearchForm(defaultSearchForm);
+    setSearchForm(buildDefaultSearchForm(nextKind));
     setSearchResults([]);
     setSelectedResultIds([]);
     setPreviewVriId(null);
@@ -479,7 +489,7 @@ export function ArshinPage() {
   }
 
   function handleSearchReset() {
-    setSearchForm(defaultSearchForm);
+    setSearchForm(buildDefaultSearchForm(registryKind));
     setSearchResults([]);
     setSelectedResultIds([]);
     setPreviewVriId(null);
@@ -718,7 +728,13 @@ export function ArshinPage() {
                   {registryKind === "ESI" ? "Год выпуска СИ" : "Год"}
                   <Select
                     onChange={(next) => setSearchForm((current) => ({ ...current, year: next }))}
-                    options={ARSHIN_YEAR_OPTIONS.map((year) => ({ value: year, label: year }))}
+                    options={[
+                      {
+                        value: ARSHIN_ALL_YEARS,
+                        label: registryKind === "ESI" ? "Все года выпуска" : "Все года",
+                      },
+                      ...ARSHIN_YEAR_OPTIONS.map((year) => ({ value: year, label: year })),
+                    ]}
                     value={searchForm.year}
                   />
                 </label>
@@ -1693,6 +1709,14 @@ function buildSearchFilters(
   form: SearchFormState,
   registryKind: ArshinRegistryKind,
 ): ArshinSearchFilters {
+  // A certificate number is unique on its own, so a SI certificate search should not be
+  // narrowed by the default current year: that is the old "guessed the year from the
+  // certificate" convenience, now expressed as the supported all-years range.
+  const certificateSearch = registryKind === "SI"
+    && Boolean(form.certificateNumber.trim() || form.resultDocnum.trim());
+  const allYears = form.year === ARSHIN_ALL_YEARS
+    || (certificateSearch && form.year === ARSHIN_DEFAULT_YEAR);
+
   return {
     registryKind,
     search: form.search,
@@ -1710,7 +1734,8 @@ function buildSearchFilters(
       form.applicability === "TRUE" ? true : form.applicability === "FALSE" ? false : null,
     verificationDate: form.verificationDate,
     validDate: form.validDate,
-    year: form.year.trim() ? Number(form.year) : null,
+    year: allYears || !form.year.trim() ? null : Number(form.year),
+    allYears,
   };
 }
 
@@ -1832,9 +1857,8 @@ function countActiveFilters(filters: ArshinSearchFilters): number {
   if (typeof filters.applicability === "boolean") {
     count += 1;
   }
-  if (typeof filters.year === "number" && Number.isFinite(filters.year)) {
-    count += 1;
-  }
+  // The year (including "all years") is a scope, not a filter of its own: a year-only query
+  // would scan the whole registry. It only narrows a search that has a substantive filter.
   return count;
 }
 

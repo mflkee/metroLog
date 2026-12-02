@@ -29,6 +29,10 @@ class ArshinSearchRequest(BaseModel):
     verification_date: date | None = None
     valid_date: date | None = None
     year: int | None = None
+    # Arshin's `year` is an integer, not a wildcard (`year=*` is rejected with 400).  To search
+    # every verification year, omit `year` and let the service add an open verification-date
+    # range instead; that is the only query shape Arshin treats as "all years".
+    all_years: bool = False
     max_results: int | None = Field(default=None, ge=1, le=5000)
 
 

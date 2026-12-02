@@ -336,6 +336,7 @@ class EquipmentExportsMixin:
                 search_results = await arshin.search_by_certificate(
                     certificate_number=certificate_number,
                     year=row.verification_year,
+                    all_years=row.verification_year is None,
                 )
                 matched_result = _select_bulk_import_candidate(
                     certificate_number=certificate_number,

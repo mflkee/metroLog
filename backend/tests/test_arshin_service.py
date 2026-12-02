@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from datetime import date
+
 import httpx
 import pytest
+from fastapi import HTTPException
 
 from app.integrations.arshin_client import DEFAULT_ARSHIN_MAX_RESULTS, ArshinClient
 from app.schemas.arshin import (
@@ -324,6 +327,8 @@ async def test_esi_search_can_resolve_by_certificate_number(
     ) -> list[dict[str, object]]:
         assert registry_kind == ArshinRegistryKind.SI
         assert params["result_docnum"] == "С-ВЯ/05-02-2026/503716225"
+        assert params["verification_date_start"] == "1900-01-01"
+        assert "year" not in params
         return [
             {
                 "vri_id": "1-503716225",
@@ -869,3 +874,104 @@ async def test_get_esi_detail_uses_direct_vri_detail_when_vri_id_is_available(
     assert detail.certificate_number == "С-АШ/02-04-2026/516213999"
     assert detail.raw_payload_json is not None
     assert detail.raw_payload_json["number"] == "58668.14.4Р.01074568"
+
+
+@pytest.mark.anyio
+async def test_si_all_years_uses_open_verification_date_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_params: list[dict[str, str]] = []
+
+    async def fake_search_records(
+        self: ArshinClient,
+        *,
+        params: dict[str, str],
+        registry_kind: ArshinRegistryKind = ArshinRegistryKind.SI,
+        max_results: int = 200,
+    ) -> list[dict[str, str]]:
+        captured_params.append(params)
+        return []
+
+    monkeypatch.setattr(ArshinClient, "search_records", fake_search_records)
+
+    await ArshinService().search(
+        payload=ArshinSearchRequest(
+            certificate_number="С-ВЯ/05-02-2021/503716225",
+            all_years=True,
+        )
+    )
+
+    assert len(captured_params) == 1
+    assert captured_params[0]["verification_date_start"] == "1900-01-01"
+    assert "year" not in captured_params[0]
+
+
+@pytest.mark.anyio
+async def test_si_verification_date_omits_explicit_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_params: list[dict[str, str]] = []
+
+    async def fake_search_records(
+        self: ArshinClient,
+        *,
+        params: dict[str, str],
+        registry_kind: ArshinRegistryKind = ArshinRegistryKind.SI,
+        max_results: int = 200,
+    ) -> list[dict[str, str]]:
+        captured_params.append(params)
+        return []
+
+    monkeypatch.setattr(ArshinClient, "search_records", fake_search_records)
+
+    await ArshinService().search(
+        payload=ArshinSearchRequest(
+            certificate_number="С-ВЯ/05-02-2021/503716225",
+            year=2026,
+            verification_date=date(2021, 11, 10),
+        )
+    )
+
+    assert len(captured_params) == 1
+    assert captured_params[0]["verification_date"] == "2021-11-10"
+    assert "year" not in captured_params[0]
+
+
+@pytest.mark.anyio
+async def test_si_all_years_requires_a_substantive_filter() -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await ArshinService().search(payload=ArshinSearchRequest(all_years=True))
+
+    assert exc_info.value.status_code == 422
+    assert "At least one Arshin search filter" in str(exc_info.value.detail)
+
+
+@pytest.mark.anyio
+async def test_esi_all_years_omits_manufacture_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_params: list[tuple[ArshinRegistryKind, dict[str, str]]] = []
+
+    async def fake_search_records(
+        self: ArshinClient,
+        *,
+        params: dict[str, str],
+        registry_kind: ArshinRegistryKind = ArshinRegistryKind.SI,
+        max_results: int = 200,
+    ) -> list[dict[str, str]]:
+        captured_params.append((registry_kind, params))
+        return []
+
+    monkeypatch.setattr(ArshinClient, "search_records", fake_search_records)
+
+    await ArshinService().search(
+        payload=ArshinSearchRequest(
+            registry_kind=ArshinRegistryKind.ESI,
+            org_title="ФБУ ТЕСТ",
+            year=2026,
+            all_years=True,
+        )
+    )
+
+    esi_params = next(params for kind, params in captured_params if kind == ArshinRegistryKind.ESI)
+    assert "year" not in esi_params

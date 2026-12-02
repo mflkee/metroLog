@@ -26,6 +26,13 @@ ARSHIN_UNAVAILABLE_USER_MESSAGE = (
     "Поиск, просмотр и добавление СИ/ЭСИ временно недоступны."
 )
 
+# Arshin has no "all years" value for `year` (a literal `*` is rejected).  The supported way
+# to search every verification year is to omit `year` and pass a verification-date range:
+# the service does not apply the current-year default when that filter is present.  An explicit
+# `year` still narrows the result even together with a date, so the two must never be sent
+# together when the caller wants a cross-year search.
+ARSHIN_ALL_YEARS_VERIFICATION_DATE_START = "1900-01-01"
+
 
 def _requested_max_results(payload: ArshinSearchRequest) -> int:
     return payload.max_results or DEFAULT_ARSHIN_MAX_RESULTS
@@ -67,26 +74,14 @@ class ArshinService:
                 detail="At least one Arshin search filter must be provided.",
             )
 
-        candidate_years = _build_year_candidates(
-            registry_kind=payload.registry_kind,
-            explicit_year=payload.year,
-            certificate_number=search_params.get("result_docnum"),
-            include_yearless_fallback=payload.year is None,
-        )
+        search_params = _apply_si_year_scope(search_params, payload)
 
         try:
-            all_records: list[dict[str, Any]] = []
-            for candidate_year in candidate_years:
-                request_params = dict(search_params)
-                if candidate_year is not None:
-                    request_params["year"] = str(candidate_year)
-                all_records.extend(
-                    await self.client.search_records(
-                        params=request_params,
-                        registry_kind=payload.registry_kind,
-                        max_results=_requested_max_results(payload),
-                    )
-                )
+            records = await self.client.search_records(
+                params=search_params,
+                registry_kind=payload.registry_kind,
+                max_results=_requested_max_results(payload),
+            )
         except httpx.HTTPStatusError as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
@@ -98,7 +93,7 @@ class ArshinService:
                 detail="Unable to reach Arshin service.",
             ) from exc
 
-        deduplicated_records = _deduplicate_records(all_records)
+        deduplicated_records = _deduplicate_records(records)
         mapped_records: list[ArshinSearchResultRead] = []
         for record in deduplicated_records:
             mapped = self._map_search_record(record, registry_kind=payload.registry_kind)
@@ -150,26 +145,18 @@ class ArshinService:
         payload: ArshinSearchRequest,
         certificate_number: str,
     ) -> list[ArshinSearchResultRead]:
-        candidate_years = _build_year_candidates(
-            registry_kind=ArshinRegistryKind.SI,
-            explicit_year=payload.year,
-            certificate_number=certificate_number,
-            include_yearless_fallback=payload.year is None,
-        )
-
+        # The ESI `year` is the instrument's manufacture year, not the verification year, so
+        # it must not be used for this VRI lookup.  A certificate can belong to any year; the
+        # open verification-date range makes Arshin search all of them in one query.
         try:
-            candidate_records: list[dict[str, Any]] = []
-            for candidate_year in candidate_years:
-                request_params = {"result_docnum": certificate_number}
-                if candidate_year is not None:
-                    request_params["year"] = str(candidate_year)
-                candidate_records.extend(
-                    await self.client.search_records(
-                        params=request_params,
-                        registry_kind=ArshinRegistryKind.SI,
-                        max_results=_requested_max_results(payload),
-                    )
-                )
+            candidate_records = await self.client.search_records(
+                params={
+                    "result_docnum": certificate_number,
+                    "verification_date_start": ARSHIN_ALL_YEARS_VERIFICATION_DATE_START,
+                },
+                registry_kind=ArshinRegistryKind.SI,
+                max_results=_requested_max_results(payload),
+            )
         except httpx.HTTPStatusError as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
@@ -224,6 +211,10 @@ class ArshinService:
         vri_search_params = _build_esi_vri_search_params(payload)
         if not vri_search_params:
             return []
+        # `vri` defaults to the current verification year.  Without an explicit verification
+        # date, add the open range so an old ESI is not hidden by that default.
+        if payload.verification_date is None:
+            vri_search_params["verification_date_start"] = ARSHIN_ALL_YEARS_VERIFICATION_DATE_START
 
         candidate_records = await self.client.search_records(
             params=vri_search_params,
@@ -274,6 +265,7 @@ class ArshinService:
         *,
         certificate_number: str,
         year: int | None = None,
+        all_years: bool = False,
     ) -> list[ArshinSearchResultRead]:
         normalized_certificate = certificate_number.strip()
         if not normalized_certificate:
@@ -292,6 +284,7 @@ class ArshinService:
             payload=ArshinSearchRequest(
                 certificate_number=normalized_certificate,
                 year=year,
+                all_years=all_years,
             )
         )
 
@@ -720,9 +713,32 @@ def _build_esi_search_params(payload: ArshinSearchRequest) -> dict[str, str]:
         params["verification_date"] = payload.verification_date.isoformat()
     if payload.valid_date is not None:
         params["valid_date"] = payload.valid_date.isoformat()
-    if payload.year is not None:
+    # For `mieta` the `year` filter is the manufacture year, and omitting it already means
+    # "every year" (no current-year default is applied, unlike `vri`).
+    if not payload.all_years and payload.year is not None:
         params["year"] = str(payload.year)
 
+    return params
+
+
+def _apply_si_year_scope(
+    params: dict[str, str],
+    payload: ArshinSearchRequest,
+) -> dict[str, str]:
+    """Add the year scope to an SI (`vri`) query.
+
+    `vri` defaults to the current verification year.  A verification-date filter disables that
+    default, which is why "all years" is expressed as an open date range rather than a
+    wildcard.  An explicit `year` must not be sent together with a verification date: Arshin
+    keeps narrowing by it, and a date from another year then returns nothing.
+    """
+
+    if payload.verification_date is not None:
+        return params
+    if payload.all_years:
+        params["verification_date_start"] = ARSHIN_ALL_YEARS_VERIFICATION_DATE_START
+    elif payload.year is not None:
+        params["year"] = str(payload.year)
     return params
 
 
@@ -842,35 +858,6 @@ def _looks_like_vri_identifier(value: str) -> bool:
     return bool(re.fullmatch(r"\d+-\d+", normalized))
 
 
-def _build_year_candidates(
-    *,
-    registry_kind: ArshinRegistryKind,
-    explicit_year: int | None,
-    certificate_number: str | None,
-    include_yearless_fallback: bool,
-) -> list[int | None]:
-    candidates: list[int | None] = []
-    seen: set[int | None] = set()
-
-    def push(value: int | None) -> None:
-        if value in seen:
-            return
-        seen.add(value)
-        candidates.append(value)
-
-    if explicit_year is not None:
-        push(explicit_year)
-
-    if registry_kind == ArshinRegistryKind.SI:
-        guessed_year = _guess_year_from_certificate(certificate_number or "")
-        if guessed_year is not None:
-            push(guessed_year)
-
-    if include_yearless_fallback or not candidates:
-        push(None)
-    return candidates
-
-
 def _extract_mit_number_from_esi_registry_number(value: str | None) -> str | None:
     normalized = _normalize_value(value)
     if not normalized:
@@ -881,13 +868,6 @@ def _extract_mit_number_from_esi_registry_number(value: str | None) -> str | Non
         return None
 
     return f"{parts[0]}-{parts[1]}"
-
-
-def _guess_year_from_certificate(certificate_number: str) -> int | None:
-    match = re.search(r"/(\d{2})-(\d{2})-(\d{4})/", certificate_number)
-    if not match:
-        return None
-    return int(match.group(3))
 
 
 def _deduplicate_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:

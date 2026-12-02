@@ -86,7 +86,16 @@ import { insertEmojiAtCursor } from "@/lib/textarea";
 import { useAuthStore } from "@/store/auth";
 import { useFolderRefreshStore } from "@/store/folderRefresh";
 
-type EquipmentDueWindow = "all" | 30 | 60;
+type EquipmentDueWindow = "all" | 7 | 30 | 60 | 120 | 180;
+
+const EQUIPMENT_DUE_WINDOW_OPTIONS: Array<[EquipmentDueWindow, string]> = [
+  ["all", "Все сроки"],
+  [7, "Ближайшая неделя"],
+  [30, "Ближайший месяц"],
+  [60, "Ближайшие 2 месяца"],
+  [120, "Ближайшие 4 месяца"],
+  [180, "Ближайшие 6 месяцев"],
+];
 
 function parseStatusFilter(value: string | null): EquipmentStatus | "ALL" {
   return equipmentStatusOptions.includes(value as EquipmentStatus)
@@ -101,7 +110,10 @@ function parseTypeFilter(value: string | null): EquipmentType | "ALL" {
 }
 
 function parseDueWindow(value: string | null): EquipmentDueWindow {
-  return value === "30" || value === "60" ? Number(value) as EquipmentDueWindow : "all";
+  const parsed = Number(value);
+  return EQUIPMENT_DUE_WINDOW_OPTIONS.some(([option]) => option === parsed)
+    ? (parsed as EquipmentDueWindow)
+    : "all";
 }
 
 function parsePageNumber(value: string | null): number {
@@ -1929,7 +1941,7 @@ async function handleEquipmentSubmit(event: FormEvent<HTMLFormElement>) {
                 </button>
               </div>
             ) : null}
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                 <label className="block text-sm text-steel">
                   Поиск
                   <AutocompleteInput
@@ -1974,36 +1986,18 @@ async function handleEquipmentSubmit(event: FormEvent<HTMLFormElement>) {
                     value={typeFilter}
                   />
                 </label>
+                <label className="block text-sm text-steel">
+                  Сроки контроля
+                  <Select<EquipmentDueWindow>
+                    onChange={(next) => selectDueWindow(next)}
+                    options={EQUIPMENT_DUE_WINDOW_OPTIONS.map(([value, label]) => ({
+                      value,
+                      label,
+                    }))}
+                    value={dueWindow}
+                  />
+                </label>
               </div>
-
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Быстрый отбор по срокам контроля">
-              <span className="text-xs font-semibold uppercase tracking-[0.14em] text-steel">
-                Сроки контроля
-              </span>
-              {([
-                ["all", "Все сроки"],
-                [30, "Ближайший месяц"],
-                [60, "Ближайшие 2 месяца"],
-              ] as Array<[EquipmentDueWindow, string]>).map(([value, label]) => (
-                <button
-                  key={String(value)}
-                  aria-pressed={dueWindow === value}
-                  className={[
-                    "toolbar-tab px-3 text-xs",
-                    dueWindow === value ? "toolbar-tab--active" : "",
-                  ].join(" ")}
-                  type="button"
-                  onClick={() => selectDueWindow(value)}
-                >
-                  {label}
-                </button>
-              ))}
-              {dueWindow !== "all" ? (
-                <span className="text-xs text-steel">
-                  включая просроченные, архив скрыт
-                </span>
-              ) : null}
-            </div>
 
             {isEquipmentLoading ? <p className="text-sm text-steel">Загружаем оборудование...</p> : null}
             {equipmentError ? (

@@ -11,7 +11,7 @@ import httpx
 from fastapi import HTTPException, status
 
 from app.core.config import settings
-from app.integrations.arshin_client import ArshinClient
+from app.integrations.arshin_client import DEFAULT_ARSHIN_MAX_RESULTS, ArshinClient
 from app.schemas.arshin import (
     ArshinESIDetailRequest,
     ArshinRegistryKind,
@@ -25,6 +25,10 @@ ARSHIN_UNAVAILABLE_USER_MESSAGE = (
     "В данный момент Аршин недоступен по техническим причинам. "
     "Поиск, просмотр и добавление СИ/ЭСИ временно недоступны."
 )
+
+
+def _requested_max_results(payload: ArshinSearchRequest) -> int:
+    return payload.max_results or DEFAULT_ARSHIN_MAX_RESULTS
 
 
 class ArshinService:
@@ -80,6 +84,7 @@ class ArshinService:
                     await self.client.search_records(
                         params=request_params,
                         registry_kind=payload.registry_kind,
+                        max_results=_requested_max_results(payload),
                     )
                 )
         except httpx.HTTPStatusError as exc:
@@ -120,6 +125,7 @@ class ArshinService:
             records = await self.client.search_records(
                 params=search_params,
                 registry_kind=ArshinRegistryKind.ESI,
+                max_results=_requested_max_results(payload),
             )
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code in {400, 403, 404}:
@@ -161,6 +167,7 @@ class ArshinService:
                     await self.client.search_records(
                         params=request_params,
                         registry_kind=ArshinRegistryKind.SI,
+                        max_results=_requested_max_results(payload),
                     )
                 )
         except httpx.HTTPStatusError as exc:
@@ -221,6 +228,7 @@ class ArshinService:
         candidate_records = await self.client.search_records(
             params=vri_search_params,
             registry_kind=ArshinRegistryKind.SI,
+            max_results=_requested_max_results(payload),
         )
         candidate_records = _prioritize_esi_vri_candidates(
             _deduplicate_records(candidate_records),

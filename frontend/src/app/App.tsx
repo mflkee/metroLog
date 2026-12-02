@@ -14,7 +14,7 @@ function RouteLoadingFallback() {
     <div className="min-h-screen bg-[var(--bg-primary)] px-5 py-8 text-[var(--text-primary)] sm:px-6">
       <div className="mx-auto flex max-w-4xl items-center gap-3 rounded-3xl border border-[var(--border-color)] bg-[var(--panel-bg)] px-5 py-4 shadow-panel">
         <div className="h-2.5 w-2.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
-        <p className="text-sm font-medium text-[var(--text-secondary)]">Загружаем раздел...</p>
+        <p className="text-sm font-medium text-[var(--text-muted)]">Загружаем раздел...</p>
       </div>
     </div>
   );

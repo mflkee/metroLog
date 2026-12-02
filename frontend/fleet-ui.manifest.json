@@ -9,7 +9,7 @@
     "src/components/icon-action-button.tsx": "6700c5a23999c7ce934c4857dc9601d1754559769c2b816305aee9aaed618cba",
     "src/components/mention-text.tsx": "09b152767d2454be4ee41e0d0208911c11fc40ea5d5c0263c1e9b95345754694",
     "src/components/number-input.tsx": "6a7fdae1a6dd2f45979392369ad30dc53b1f1e985da2d2f3e3c8fa7983857b3c",
-    "src/components/theme-switcher.tsx": "6b6cf54a2047d523a351be1a2e6b30bfb692011c17238a7da9af281bfdb0290b",
+    "src/components/theme-switcher.tsx": "2876e28f8dc55c39b102bf7052801d07577bec29c136e4129b6fc447117a3172",
     "src/components/ui/app-dialog.test.tsx": "1fde709935a2db9e8459f7b7d763f15df6d07a8c6140167f6a10d39ca3896c97",
     "src/components/ui/app-dialog.tsx": "4c93788f53456354eead9be16b24f2857b725806568e6c6c3eb1b4c7baa5ce18",
     "src/components/ui/badge.tsx": "9c4bc47810edd5e23538b67fb0777812c16f10aa5cae3d59b41fbc2522377339",
@@ -29,8 +29,8 @@
     "src/components/version-badge.tsx": "d880251a511935a1a5f641753e85462c0a4e069a754031c1de78c497c7031ae6",
     "src/lib/mentions.ts": "b896346a6436af599c9e3817a385cf6a7d6405e17064fc324a07f2692fc77da3",
     "src/lib/numericInput.ts": "c7028b842e25134f107e2e1957c102c6ea13e77112cab2214f635e055e96c2d3",
-    "src/lib/theme-store.ts": "0904edb1f43538f40cedc4e14b9289525ac3352666f44315b00b20390efaf602",
+    "src/lib/theme-store.ts": "64c50e15e373e85bd5f972a13d6e4fb4e059738be728ce191610b999432b37d2",
     "src/lib/utils.ts": "d1f1e0d62cb8d8d1e04c26e14de842d8a151f75812d81b046c65b5d1fe8e4b27",
-    "src/metro-theme.css": "2aff7ece1124cee105814777d8fa9b5cfae0d5782d40defb60307e3f5a80a5e1"
+    "src/metro-theme.css": "c1fb959c3da902633bbad807b55e4bc7f84c387f48f9d45b404e904a3c834fbf"
   }
 }

@@ -32,6 +32,7 @@ import {
   dashboardWidgetRowLimit,
   defaultDashboardLayout,
   defaultDashboardWidgets,
+  formatUpcomingDueLabel,
   getDashboardFolderIds,
   isCheckExpired,
   isCondensedWidget,
@@ -422,7 +423,7 @@ export function DashboardPage() {
                     </div>
                     <div className="text-right text-xs text-steel">
                       <p>{formatDisplayDate(item.validDate)}</p>
-                      {isCondensedWidget(size) ? null : (
+                      {isCondensedWidget(size) && item.daysLeft >= 0 ? null : (
                         <p
                           className={
                             item.daysLeft < 0
@@ -430,7 +431,7 @@ export function DashboardPage() {
                               : "mt-1"
                           }
                         >
-                          {item.daysLeft < 0 ? "просрочено" : `${item.daysLeft} дн.`}
+                          {formatUpcomingDueLabel(item.daysLeft, item.kindLabel)}
                         </p>
                       )}
                     </div>
@@ -828,6 +829,11 @@ function buildUpcomingChecks(equipmentItems: EquipmentItem[]) {
   const today = new Date();
   return equipmentItems
     .flatMap((item) => {
+      // An archived instrument has no deadline to watch; counting it made «Скоро истекает»
+      // disagree with «Истекшие сроки поверки», which already skips the archive.
+      if (item.status === "ARCHIVED") {
+        return [];
+      }
       const dueDate = getEquipmentNextDueDate(item);
       if (!dueDate) {
         return [];

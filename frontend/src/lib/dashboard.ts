@@ -217,6 +217,20 @@ export function normalizeDashboardLayout(values: unknown): DashboardLayoutEntry[
   return entries;
 }
 
+/**
+ * The "Ближайшие сроки" row is read out of context (the kind is a separate line that a narrow
+ * module hides), so an overdue marker names the check instead of saying a bare "просрочено".
+ */
+export function formatUpcomingDueLabel(daysLeft: number, kindLabel: string): string {
+  if (daysLeft < 0) {
+    return `Просрочено: ${kindLabel.toLowerCase()}`;
+  }
+  if (daysLeft === 0) {
+    return "сегодня";
+  }
+  return `${daysLeft} дн.`;
+}
+
 /** Apply a width or collapsed change to one widget, leaving the rest of the arrangement intact. */
 export function updateDashboardWidget(
   entries: DashboardLayoutEntry[],

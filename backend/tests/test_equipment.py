@@ -755,6 +755,74 @@ async def test_operator_can_store_manual_compliance_for_io_and_vo(
 
 
 @pytest.mark.anyio
+async def test_manual_si_verification_dates_can_be_corrected(
+    client: AsyncClient,
+    db_engine,
+) -> None:
+    admin_email, admin_password = bootstrap_admin(db_engine)
+    admin = await login_user(client, email=admin_email, password=admin_password)
+    headers = {"Authorization": f"Bearer {admin['access_token']}"}
+
+    folder_response = await client.post(
+        "/api/v1/equipment/folders",
+        headers=headers,
+        json={"name": "Даты поверки"},
+    )
+    assert folder_response.status_code == 201
+    folder = folder_response.json()
+
+    equipment_response = await client.post(
+        "/api/v1/equipment",
+        headers=headers,
+        json={
+            "folder_id": folder["id"],
+            "object_name": "ХАЛ",
+            "equipment_type": "SI",
+            "name": "Ручной манометр",
+            "status": "IN_WORK",
+            "created_manually": True,
+            "manual_verification_interval_months": 12,
+            "si_verification": {
+                "certificate_number": "С-РУЧ/01-01-2026/000001",
+                "verification_date": "2026-01-10T00:00:00",
+                "valid_date": "2027-01-09T00:00:00",
+            },
+        },
+    )
+    assert equipment_response.status_code == 201
+    equipment = equipment_response.json()
+    assert equipment["si_verification"]["verification_date"].startswith("2026-01-10")
+
+    update_response = await client.patch(
+        f"/api/v1/equipment/{equipment['id']}",
+        headers=headers,
+        json={
+            "si_verification": {
+                "verification_date": "2026-02-01",
+                "valid_date": "2099-01-01",
+            },
+        },
+    )
+    assert update_response.status_code == 200
+    updated = update_response.json()
+    assert updated["si_verification"]["verification_date"].startswith("2026-02-01")
+    # The manual interval owns the end date: the payload's valid_date must not win.
+    assert updated["si_verification"]["valid_date"].startswith("2027-01-31")
+
+    clear_interval_response = await client.patch(
+        f"/api/v1/equipment/{equipment['id']}",
+        headers=headers,
+        json={
+            "manual_verification_interval_months": None,
+            "si_verification": {"valid_date": "2028-03-04"},
+        },
+    )
+    assert clear_interval_response.status_code == 200
+    cleared = clear_interval_response.json()
+    assert cleared["si_verification"]["valid_date"].startswith("2028-03-04")
+
+
+@pytest.mark.anyio
 async def test_operator_can_change_other_equipment_type_to_supported_category(
     client: AsyncClient,
     db_engine,
@@ -1602,6 +1670,81 @@ async def test_operator_can_sort_equipment_registry_page_server_side(
         "Весы",
         "Тележка",
     ]
+
+
+@pytest.mark.anyio
+async def test_registry_due_window_keeps_overdue_and_hides_archive(
+    client: AsyncClient,
+    db_engine,
+) -> None:
+    admin_email, admin_password = bootstrap_admin(db_engine)
+    admin = await login_user(client, email=admin_email, password=admin_password)
+    headers = {"Authorization": f"Bearer {admin['access_token']}"}
+
+    folder_response = await client.post(
+        "/api/v1/equipment/folders",
+        headers=headers,
+        json={"name": "Сроки контроля"},
+    )
+    assert folder_response.status_code == 201
+    folder = folder_response.json()
+    today = date.today()
+
+    async def create_si(name: str, valid_on: date, status: str = "IN_WORK") -> None:
+        response = await client.post(
+            "/api/v1/equipment",
+            headers=headers,
+            json={
+                "folder_id": folder["id"],
+                "object_name": "ХАЛ",
+                "equipment_type": "SI",
+                "name": name,
+                "status": status,
+                "si_verification": {
+                    "vri_id": f"due-{name}",
+                    "verification_date": datetime.combine(
+                        today - timedelta(days=365), datetime.min.time()
+                    ).isoformat(),
+                    "valid_date": datetime.combine(valid_on, datetime.min.time()).isoformat(),
+                    "detail_payload_json": {"source": "test"},
+                },
+            },
+        )
+        assert response.status_code == 201
+
+    await create_si("Просроченный", today - timedelta(days=3))
+    await create_si("Скоро", today + timedelta(days=10))
+    await create_si("Два месяца", today + timedelta(days=45))
+    await create_si("Дальше", today + timedelta(days=120))
+    await create_si("Архивный", today + timedelta(days=5), status="ARCHIVED")
+
+    month_response = await client.get(
+        (
+            f"/api/v1/equipment/page?folder_id={folder['id']}&limit=10&offset=0"
+            "&due_within_days=30&sort_key=validTo&sort_direction=asc"
+        ),
+        headers=headers,
+    )
+    assert month_response.status_code == 200
+    month_payload = month_response.json()
+    assert [item["name"] for item in month_payload["items"]] == ["Просроченный", "Скоро"]
+    assert month_payload["total"] == 2
+
+    two_months_response = await client.get(
+        (
+            f"/api/v1/equipment/page?folder_id={folder['id']}&limit=10&offset=0"
+            "&due_within_days=60&sort_key=validTo&sort_direction=asc"
+        ),
+        headers=headers,
+    )
+    assert two_months_response.status_code == 200
+    two_months_payload = two_months_response.json()
+    assert [item["name"] for item in two_months_payload["items"]] == [
+        "Просроченный",
+        "Скоро",
+        "Два месяца",
+    ]
+    assert two_months_payload["total"] == 3
 
 
 @pytest.mark.anyio
@@ -3685,12 +3828,27 @@ async def test_customer_cannot_view_private_repair_messages(
     assert len(customer_messages) == 1
     assert customer_messages[0]["text"] == "Публичное сообщение ремонта."
 
+    customer_public_message_response = await client.post(
+        f"/api/v1/equipment/{equipment['id']}/repair/messages",
+        headers=customer_headers,
+        data={"text": "Комментарий заказчика по ремонту."},
+    )
+    assert customer_public_message_response.status_code == 201
+    assert customer_public_message_response.json()["is_private"] is False
+
+    customer_private_message_response = await client.post(
+        f"/api/v1/equipment/{equipment['id']}/repair/messages",
+        headers=customer_headers,
+        data={"text": "Приватная заметка заказчика.", "is_private": "true"},
+    )
+    assert customer_private_message_response.status_code == 403
+
     customer_details_response = await client.get(
         f"/api/v1/equipment/{equipment['id']}/details",
         headers=customer_headers,
     )
     assert customer_details_response.status_code == 200
-    assert customer_details_response.json()["active_repair_message_count"] == 1
+    assert customer_details_response.json()["active_repair_message_count"] == 2
 
 
 @pytest.mark.anyio
@@ -3797,12 +3955,36 @@ async def test_customer_cannot_view_private_verification_messages(
     assert len(customer_messages) == 1
     assert customer_messages[0]["text"] == "Публичное сообщение поверки."
 
+    customer_public_message_response = await client.post(
+        f"/api/v1/equipment/{equipment['id']}/verification/messages",
+        headers=customer_headers,
+        data={"text": "Комментарий заказчика по поверке."},
+    )
+    assert customer_public_message_response.status_code == 201
+    customer_public_message = customer_public_message_response.json()
+    assert customer_public_message["is_private"] is False
+
+    customer_private_message_response = await client.post(
+        f"/api/v1/equipment/{equipment['id']}/verification/messages",
+        headers=customer_headers,
+        data={"text": "Приватная заметка заказчика.", "is_private": "true"},
+    )
+    assert customer_private_message_response.status_code == 403
+
+    updated_customer_message_response = await client.patch(
+        f"/api/v1/equipment/{equipment['id']}/verification/messages/{customer_public_message['id']}",
+        headers=customer_headers,
+        json={"text": "Комментарий заказчика уточнен."},
+    )
+    assert updated_customer_message_response.status_code == 200
+    assert updated_customer_message_response.json()["text"] == "Комментарий заказчика уточнен."
+
     customer_details_response = await client.get(
         f"/api/v1/equipment/{equipment['id']}/details",
         headers=customer_headers,
     )
     assert customer_details_response.status_code == 200
-    assert customer_details_response.json()["active_verification_message_count"] == 1
+    assert customer_details_response.json()["active_verification_message_count"] == 2
 
 
 @pytest.mark.anyio

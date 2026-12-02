@@ -2,7 +2,7 @@
  * metroLog stylesheet — now a thin entry point.
  *
  * The look lives in the fleet design system (`metro-ui`): `src/metro-theme.css` is
- * vendored from `@metro/metro-theme` and carries the tokens, the seven dark themes,
+ * vendored from `@metro/metro-theme` and carries the tokens, the light theme and the seven dark themes,
  * the shadcn variable mapping, the base layer and the shared component classes.
  *
  * Never edit `metro-theme.css` here: change it in `mflkee/metro-ui`, then

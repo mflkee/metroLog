@@ -356,6 +356,7 @@ class EquipmentService(
         current_location_manual: str | None = None,
         status: EquipmentStatus | None = None,
         equipment_type: EquipmentType | None = None,
+        due_within_days: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
         page: int | None = None,
@@ -384,6 +385,7 @@ class EquipmentService(
             ),
             status=status,
             equipment_type=equipment_type,
+            due_within_days=due_within_days,
             allowed_folder_ids=self._get_accessible_folder_ids(),
             limit=resolved_limit,
             offset=resolved_offset,
@@ -861,6 +863,47 @@ class EquipmentService(
                 )
             )
             changed_fields.append("ручной межповерочный интервал")
+
+        if "si_verification" in payload.model_fields_set and payload.si_verification is not None:
+            if equipment.equipment_type not in {EquipmentType.SI, EquipmentType.ESI}:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Verification dates are available only for SI and ESI equipment.",
+                )
+            si_dates = payload.si_verification
+            si_verification = equipment.si_verification
+            if si_verification is None:
+                si_verification = SIVerification(
+                    equipment_id=equipment.id,
+                    vri_id=_build_manual_vri_id(equipment.equipment_type),
+                )
+                self.si_verifications.add(si_verification)
+                equipment.si_verification = si_verification
+
+            if "verification_date" in si_dates.model_fields_set:
+                si_verification.verification_date = (
+                    datetime.combine(si_dates.verification_date, datetime.min.time())
+                    if si_dates.verification_date is not None
+                    else None
+                )
+                changed_fields.append("дата поверки")
+            if "valid_date" in si_dates.model_fields_set:
+                si_verification.valid_date = (
+                    datetime.combine(si_dates.valid_date, datetime.min.time())
+                    if si_dates.valid_date is not None
+                    else None
+                )
+                changed_fields.append("действительно до")
+
+            if (
+                equipment.manual_verification_interval_months is not None
+                and si_verification.verification_date is not None
+            ):
+                si_verification.valid_date = _resolve_equipment_si_valid_date(
+                    manual_interval_months=equipment.manual_verification_interval_months,
+                    verification_date=si_verification.verification_date,
+                    fallback_valid_date=si_verification.valid_date,
+                )
 
         if (
             equipment.equipment_type == EquipmentType.SI

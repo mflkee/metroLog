@@ -279,11 +279,21 @@ export function formatEquipmentValidityDate(value: string | null): string {
   if (!value) {
     return "-";
   }
+  // A date-only ISO string is a calendar date, not an instant: `new Date("2026-03-01")` is UTC
+  // midnight and would shift a day in a negative timezone. Read the date part directly.
+  const isoDate = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoDate) {
+    return `${isoDate[3]}.${isoDate[2]}.${isoDate[1]}`;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
   return new Intl.DateTimeFormat("ru-RU", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
-  }).format(new Date(value));
+  }).format(parsed);
 }
 
 export function getInitialSortDirection(key: EquipmentSortKey): EquipmentSortDirection {

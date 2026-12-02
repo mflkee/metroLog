@@ -1,7 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { coerceThemePreference, defaultVisibleThemes, themeOptions } from "@/store/theme";
+import {
+  applyTheme,
+  coerceThemePreference,
+  defaultVisibleThemes,
+  themeOptions,
+} from "@/store/theme";
 
 /*
  * `import.meta.glob` is Vite's own file reader: it hands back the sources as strings, so the guard
@@ -81,13 +86,13 @@ describe("state is carried by the surface", () => {
 });
 
 /*
- * The catalogue is dark-only and curated by hand: a light theme was tried and removed because it
- * never fitted the product, and moonfly was removed because it read as a second neutral dark.
+ * The catalogue is curated by hand: dark is the default, light is the working alternative for
+ * bright rooms, and moonfly stays removed because it read as a second neutral dark.
  */
-describe("the theme catalogue is curated and dark-only", () => {
-  it("ships no light theme and no near-duplicate of dark", () => {
+describe("the theme catalogue is curated", () => {
+  it("ships the light theme and no near-duplicate of dark", () => {
     const values: string[] = themeOptions.map((option) => option.value);
-    expect(values).not.toContain("light");
+    expect(values).toContain("light");
     expect(values).not.toContain("moonfly");
     expect(values[0]).toBe("dark");
   });
@@ -98,8 +103,9 @@ describe("the theme catalogue is curated and dark-only", () => {
     }
   });
 
-  it("falls a retired preference back to the neutral dark theme", () => {
-    for (const retired of ["light", "gray", "flexoki", "moonfly", "tokyo-night"]) {
+  it("keeps light as a real preference and retires only the dead names", () => {
+    expect(coerceThemePreference("light")).toBe("light");
+    for (const retired of ["gray", "flexoki", "moonfly", "tokyo-night"]) {
       expect(coerceThemePreference(retired)).toBe("dark");
     }
   });
@@ -112,10 +118,21 @@ describe("the theme catalogue is curated and dark-only", () => {
     expect(defaultVisibleThemes).toEqual(themeOptions.map((option) => option.value));
   });
 
-  it("leaves no light palette and no moonfly block in the stylesheet", () => {
-    expect(STYLES).not.toContain('data-theme="light"');
+  it("ships both a light palette and the dark default", () => {
+    expect(STYLES).toContain('data-theme="light"');
     expect(STYLES).not.toContain("moonfly");
     expect(STYLES).toContain("color-scheme: dark");
+    expect(STYLES).toContain("color-scheme: light");
+  });
+
+  it("tells the browser which form-control scheme to use", () => {
+    applyTheme("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.style.colorScheme).toBe("light");
+
+    applyTheme("dark");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.style.colorScheme).toBe("dark");
   });
 });
 

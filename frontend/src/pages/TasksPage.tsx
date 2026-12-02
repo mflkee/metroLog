@@ -591,6 +591,7 @@ export function TasksPage() {
 
       <CreateTaskModal
         token={token}
+        folders={foldersQuery.data ?? []}
         open={createOpen}
         defaultFolderId={folderId}
         onClose={() => setCreateOpen(false)}
@@ -605,12 +606,14 @@ export function TasksPage() {
 
 function CreateTaskModal({
   token,
+  folders,
   open,
   defaultFolderId,
   onClose,
   onCreated,
 }: {
   token: string;
+  folders: Array<{ id: number; name: string }>;
   open: boolean;
   defaultFolderId: number | null;
   onClose: () => void;
@@ -623,6 +626,7 @@ function CreateTaskModal({
   });
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [folderId, setFolderId] = useState<number | null>(defaultFolderId);
   const [responsibleUserId, setResponsibleUserId] = useState<string>("");
   const [priority, setPriority] = useState<TaskPriority>("NORMAL");
   const [dueDate, setDueDate] = useState("");
@@ -633,6 +637,12 @@ function CreateTaskModal({
   const [equipmentOpen, setEquipmentOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (open) {
+      setFolderId(defaultFolderId);
+    }
+  }, [defaultFolderId, open]);
+
   const mentionSuggestions = useMemo(
     () => buildMentionSuggestionOptions(usersQuery.data ?? []),
     [usersQuery.data],
@@ -641,6 +651,7 @@ function CreateTaskModal({
   const mutation = useMutation({
     mutationFn: () =>
       createTask(token, {
+        folderId,
         title: title.trim(),
         description: description.trim() || null,
         priority,
@@ -714,6 +725,23 @@ function CreateTaskModal({
             onChange={setDescription}
             onInput={(event) => resizeTextareaToContent(event.currentTarget, 92)}
           />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs uppercase tracking-wide text-steel">Папка</span>
+          <Select
+            onChange={(next) => setFolderId(next ? Number(next) : null)}
+            options={[
+              { value: "", label: "Без папки" },
+              ...folders.map((folder) => ({
+                value: String(folder.id),
+                label: folder.name,
+              })),
+            ]}
+            value={folderId === null ? "" : String(folderId)}
+          />
+          <span className="block text-xs text-steel">
+            Если приборы выбраны, папка определяется по ним; здесь её можно задать заранее.
+          </span>
         </label>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block space-y-1">

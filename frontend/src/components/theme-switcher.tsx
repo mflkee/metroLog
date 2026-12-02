@@ -11,7 +11,7 @@ type ThemeSwitcherProps = {
 }
 
 /**
- * The fleet theme picker: a small button that opens the list of dark themes.
+ * The fleet theme picker: a small button that opens the list of available themes.
  *
  * It is deliberately not a shadcn dropdown — the fleet's controls are the fleet's
  * own, and metroCheck has no dropdown primitive. The look comes from the shared

@@ -86,6 +86,55 @@ import { insertEmojiAtCursor } from "@/lib/textarea";
 import { useAuthStore } from "@/store/auth";
 import { useFolderRefreshStore } from "@/store/folderRefresh";
 
+type EquipmentDueWindow = "all" | 30 | 60;
+
+function parseStatusFilter(value: string | null): EquipmentStatus | "ALL" {
+  return equipmentStatusOptions.includes(value as EquipmentStatus)
+    ? (value as EquipmentStatus)
+    : "ALL";
+}
+
+function parseTypeFilter(value: string | null): EquipmentType | "ALL" {
+  return equipmentTypeOptions.includes(value as EquipmentType)
+    ? (value as EquipmentType)
+    : "ALL";
+}
+
+function parseDueWindow(value: string | null): EquipmentDueWindow {
+  return value === "30" || value === "60" ? Number(value) as EquipmentDueWindow : "all";
+}
+
+function parsePageNumber(value: string | null): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
+}
+
+const EQUIPMENT_SORT_KEYS: EquipmentSortKey[] = [
+  "name",
+  "equipmentType",
+  "status",
+  "serialNumber",
+  "manufactureYear",
+  "objectName",
+  "currentLocationManual",
+  "validFrom",
+  "validTo",
+];
+
+function parseSortState(value: string | null): EquipmentSortState | null {
+  if (!value) {
+    return null;
+  }
+  const [key, direction] = value.split(":");
+  if (
+    !EQUIPMENT_SORT_KEYS.includes(key as EquipmentSortKey)
+    || (direction !== "asc" && direction !== "desc")
+  ) {
+    return null;
+  }
+  return { key: key as EquipmentSortKey, direction };
+}
+
 function FolderCardBody({
   canManage,
   folder,
@@ -246,8 +295,15 @@ export function EquipmentPage() {
     }
     return searchParams.get("currentLocation")?.trim() ?? "";
   });
-  const [statusFilter, setStatusFilter] = useState<EquipmentStatus | "ALL">("ALL");
-  const [typeFilter, setTypeFilter] = useState<EquipmentType | "ALL">("ALL");
+  const [statusFilter, setStatusFilter] = useState<EquipmentStatus | "ALL">(() =>
+    parseStatusFilter(searchParams.get("status")),
+  );
+  const [typeFilter, setTypeFilter] = useState<EquipmentType | "ALL">(() =>
+    parseTypeFilter(searchParams.get("type")),
+  );
+  const [dueWindow, setDueWindow] = useState<EquipmentDueWindow>(() =>
+    parseDueWindow(searchParams.get("due")),
+  );
   const [equipmentForm, setEquipmentForm] = useState<EquipmentFormState>(defaultEquipmentForm);
   const [verificationBatchForm, setVerificationBatchForm] = useState<VerificationBatchFormState>(
     defaultVerificationBatchForm,
@@ -258,8 +314,15 @@ export function EquipmentPage() {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [selectedEquipmentIds, setSelectedEquipmentIds] = useState<number[]>([]);
-  const [equipmentPage, setEquipmentPage] = useState(1);
-  const [sortState, setSortState] = useState<EquipmentSortState | null>(null);
+  const [equipmentPage, setEquipmentPage] = useState(() => parsePageNumber(searchParams.get("page")));
+  const [sortState, setSortState] = useState<EquipmentSortState | null>(() =>
+    parseSortState(searchParams.get("sort"))
+    ?? (
+      parseDueWindow(searchParams.get("due")) === "all"
+        ? null
+        : { key: "validTo", direction: "asc" }
+    ),
+  );
   const repairInitialMessageInputRef = useRef<AutocompleteTextareaHandle | null>(null);
   const verificationInitialMessageInputRef = useRef<AutocompleteTextareaHandle | null>(null);
   const repairInitialFilesInputRef = useRef<HTMLInputElement | null>(null);
@@ -374,6 +437,7 @@ export function EquipmentPage() {
     locationFilter: dashboardCurrentLocationFilter,
     statusFilter,
     typeFilter,
+    dueWithinDays: dueWindow === "all" ? null : dueWindow,
     sortState,
     page: equipmentPage,
     selectedEquipmentIds,
@@ -807,6 +871,30 @@ export function EquipmentPage() {
   }, [searchParams, searchQuery, setSearchParams]);
 
   useEffect(() => {
+    const nextSearchParams = new URLSearchParams(searchParams);
+    const setOptional = (key: string, value: string | null) => {
+      if (value) {
+        nextSearchParams.set(key, value);
+      } else {
+        nextSearchParams.delete(key);
+      }
+    };
+    setOptional("status", statusFilter === "ALL" ? null : statusFilter);
+    setOptional("type", typeFilter === "ALL" ? null : typeFilter);
+    setOptional("due", dueWindow === "all" ? null : String(dueWindow));
+    setOptional("page", equipmentPage > 1 ? String(equipmentPage) : null);
+    setOptional("sort", sortState ? `${sortState.key}:${sortState.direction}` : null);
+    if (nextSearchParams.toString() !== searchParams.toString()) {
+      setSearchParams(nextSearchParams, { replace: true });
+    }
+  }, [dueWindow, equipmentPage, searchParams, setSearchParams, sortState, statusFilter, typeFilter]);
+
+  const filtersHydratedRef = useRef(false);
+  useEffect(() => {
+    if (!filtersHydratedRef.current) {
+      filtersHydratedRef.current = true;
+      return;
+    }
     setEquipmentPage(1);
   }, [
     selectedFolderId,
@@ -815,6 +903,7 @@ export function EquipmentPage() {
     dashboardCurrentLocationFilter,
     statusFilter,
     typeFilter,
+    dueWindow,
     sortState,
   ]);
 
@@ -1182,6 +1271,8 @@ export function EquipmentPage() {
     setSearchQuery("");
     setStatusFilter("ALL");
     setTypeFilter("ALL");
+    setDueWindow("all");
+    setSortState(null);
     setExportError(null);
   }
 
@@ -1538,6 +1629,19 @@ async function handleEquipmentSubmit(event: FormEvent<HTMLFormElement>) {
     );
   }
 
+  function selectDueWindow(value: EquipmentDueWindow) {
+    setDueWindow(value);
+    // The control-date list hides the archive, so a stale "Архив" status would only produce an
+    // empty table next to a filter that looks active.
+    if (value !== "all" && statusFilter === "ARCHIVED") {
+      setStatusFilter("ALL");
+    }
+    setSortState(
+      value === "all" ? null : { key: "validTo", direction: "asc" },
+    );
+    setEquipmentPage(1);
+  }
+
   function handleSortColumn(key: EquipmentSortKey) {
     setSortState((current) => {
       if (!current || current.key !== key) {
@@ -1871,6 +1975,35 @@ async function handleEquipmentSubmit(event: FormEvent<HTMLFormElement>) {
                   />
                 </label>
               </div>
+
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Быстрый отбор по срокам контроля">
+              <span className="text-xs font-semibold uppercase tracking-[0.14em] text-steel">
+                Сроки контроля
+              </span>
+              {([
+                ["all", "Все сроки"],
+                [30, "Ближайший месяц"],
+                [60, "Ближайшие 2 месяца"],
+              ] as Array<[EquipmentDueWindow, string]>).map(([value, label]) => (
+                <button
+                  key={String(value)}
+                  aria-pressed={dueWindow === value}
+                  className={[
+                    "toolbar-tab px-3 text-xs",
+                    dueWindow === value ? "toolbar-tab--active" : "",
+                  ].join(" ")}
+                  type="button"
+                  onClick={() => selectDueWindow(value)}
+                >
+                  {label}
+                </button>
+              ))}
+              {dueWindow !== "all" ? (
+                <span className="text-xs text-steel">
+                  включая просроченные, архив скрыт
+                </span>
+              ) : null}
+            </div>
 
             {isEquipmentLoading ? <p className="text-sm text-steel">Загружаем оборудование...</p> : null}
             {equipmentError ? (
@@ -2689,7 +2822,7 @@ async function handleEquipmentSubmit(event: FormEvent<HTMLFormElement>) {
             </section>
           ) : null}
           {equipmentForm.equipmentType === "SI" && !equipmentForm.createdManually ? (
-            <section className="space-y-3 rounded-3xl border border-line bg-[var(--surface)] p-4">
+            <section className="space-y-3 rounded-3xl border border-line bg-[var(--surface-1)] p-4">
               <label className="flex items-start gap-3 rounded-2xl border border-line px-4 py-3 text-sm text-ink">
                 <input
                   checked={Boolean(equipmentForm.manualVerificationIntervalMonths)}

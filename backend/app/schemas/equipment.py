@@ -882,6 +882,17 @@ class EquipmentSIBulkImportResultRead(BaseModel):
     rows: list[EquipmentSIBulkImportRowRead]
 
 
+class SIVerificationDatesUpdateRequest(BaseModel):
+    """Editable certificate dates of an SI/ESI card.
+
+    The Arshin identity and payload stay as they are: a manual correction changes only the
+    dates a metrologist keeps on the card, and the next Arshin refresh is free to replace them.
+    """
+
+    verification_date: date | None = None
+    valid_date: date | None = None
+
+
 class EquipmentUpdateRequest(BaseModel):
     folder_id: int | None = None
     group_id: int | None = None
@@ -900,6 +911,7 @@ class EquipmentUpdateRequest(BaseModel):
     compliance_date: date | None = None
     compliance_interval_months: int | None = None
     manual_verification_interval_months: int | None = None
+    si_verification: SIVerificationDatesUpdateRequest | None = None
 
 
 class EquipmentBulkDeleteRequest(BaseModel):

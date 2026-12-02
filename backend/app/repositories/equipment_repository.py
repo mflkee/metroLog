@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 from sqlalchemy import (
     String,
     case,
@@ -231,6 +233,48 @@ class EquipmentRepository:
     def delete(self, equipment: Equipment) -> None:
         self.session.delete(equipment)
 
+    def _build_next_due_filter_expression(self):
+        """The next control date as an ISO string, or NULL when the type has no deadline.
+
+        The comparison happens on strings, so the same expression works in PostgreSQL and in the
+        SQLite test database: `cast(datetime, String)` and `date(...)` both start with `YYYY-MM-DD`,
+        and a boundary with a time part sorts after every date on the same day.
+        """
+        dialect_name = self.session.get_bind().dialect.name
+        si_valid_date = (
+            select(SIVerification.valid_date)
+            .where(SIVerification.equipment_id == Equipment.id)
+            # Without an explicit correlate SQLAlchemy auto-correlates the subquery's only
+            # FROM away and the CASE has nothing to read.
+            .correlate(Equipment)
+            .scalar_subquery()
+        )
+        compliance_next_due_expression = None
+
+        if dialect_name == "postgresql":
+            compliance_next_due_expression = cast(
+                Equipment.compliance_date
+                + func.make_interval(0, Equipment.compliance_interval_months),
+                String,
+            )
+        elif dialect_name == "sqlite":
+            compliance_next_due_expression = func.date(
+                Equipment.compliance_date,
+                func.printf("+%s months", Equipment.compliance_interval_months),
+            )
+
+        return case(
+            (
+                Equipment.equipment_type.in_([EquipmentType.SI, EquipmentType.ESI]),
+                cast(si_valid_date, String),
+            ),
+            (
+                Equipment.equipment_type.in_([EquipmentType.IO, EquipmentType.VO]),
+                compliance_next_due_expression,
+            ),
+            else_=None,
+        )
+
     def _build_filtered_equipment_id_statement(
         self,
         *,
@@ -242,6 +286,7 @@ class EquipmentRepository:
         current_location_manual: str | None = None,
         status: EquipmentStatus | None = None,
         equipment_type: EquipmentType | None = None,
+        due_within_days: int | None = None,
         allowed_folder_ids: set[int] | None = None,
     ):
         statement = select(Equipment.id)
@@ -299,6 +344,15 @@ class EquipmentRepository:
 
         if equipment_type is not None:
             statement = statement.where(Equipment.equipment_type == equipment_type)
+
+        if due_within_days is not None:
+            # "Ближайшие сроки контроля" is a control list, so it includes everything already
+            # overdue and hides the archive: an archived instrument has no deadline to watch.
+            due_boundary = (date.today() + timedelta(days=due_within_days)).isoformat()
+            statement = statement.where(
+                Equipment.status != EquipmentStatus.ARCHIVED,
+                self._build_next_due_filter_expression() <= f"{due_boundary} 23:59:59.999999",
+            )
 
         if query:
             search = search_condition(
@@ -490,6 +544,7 @@ class EquipmentRepository:
         current_location_manual: str | None = None,
         status: EquipmentStatus | None = None,
         equipment_type: EquipmentType | None = None,
+        due_within_days: int | None = None,
         allowed_folder_ids: set[int] | None = None,
     ) -> list[Equipment]:
         equipment_id_statement = self._build_filtered_equipment_id_statement(
@@ -501,6 +556,7 @@ class EquipmentRepository:
             current_location_manual=current_location_manual,
             status=status,
             equipment_type=equipment_type,
+            due_within_days=due_within_days,
             allowed_folder_ids=allowed_folder_ids,
         ).order_by(
             Equipment.sort_order.asc(),
@@ -521,6 +577,7 @@ class EquipmentRepository:
         current_location_manual: str | None = None,
         status: EquipmentStatus | None = None,
         equipment_type: EquipmentType | None = None,
+        due_within_days: int | None = None,
         allowed_folder_ids: set[int] | None = None,
         limit: int = 100,
         offset: int = 0,
@@ -536,6 +593,7 @@ class EquipmentRepository:
             current_location_manual=current_location_manual,
             status=status,
             equipment_type=equipment_type,
+            due_within_days=due_within_days,
             allowed_folder_ids=allowed_folder_ids,
         )
         total = (

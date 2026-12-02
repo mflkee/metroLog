@@ -605,6 +605,10 @@ async def list_equipment_page(
     current_location_manual: Annotated[str | None, Query()] = None,
     status: Annotated[EquipmentStatus | None, Query()] = None,
     equipment_type: Annotated[EquipmentType | None, Query()] = None,
+    due_within_days: Annotated[
+        int | None,
+        Query(ge=0, le=3650, description="Только приборы со сроком контроля не позже N дней."),
+    ] = None,
     limit: Annotated[int | None, Query(ge=1, le=500)] = None,
     offset: Annotated[int | None, Query(ge=0)] = None,
     page: Annotated[int | None, Query(ge=1, description="Номер страницы (1-based).")] = None,
@@ -623,6 +627,7 @@ async def list_equipment_page(
         current_location_manual=current_location_manual,
         status=status,
         equipment_type=equipment_type,
+        due_within_days=due_within_days,
         limit=limit,
         offset=offset,
         page=page,
@@ -1348,7 +1353,7 @@ async def list_equipment_verification_messages(
 )
 async def create_equipment_repair_message(
     equipment_id: int,
-    current_user: OperatorUser,
+    current_user: CurrentUser,
     db: DbSession,
     text: str | None = REPAIR_MESSAGE_TEXT,
     is_private: bool = REPAIR_MESSAGE_IS_PRIVATE,
@@ -1372,7 +1377,7 @@ async def update_equipment_repair_message(
     equipment_id: int,
     message_id: int,
     payload: RepairMessageUpdateRequest,
-    current_user: OperatorUser,
+    current_user: CurrentUser,
     db: DbSession,
 ) -> RepairMessageRead:
     message = _equipment_service(db, current_user).update_repair_message(
@@ -1391,7 +1396,7 @@ async def update_equipment_repair_message(
 async def delete_equipment_repair_message(
     equipment_id: int,
     message_id: int,
-    current_user: OperatorUser,
+    current_user: CurrentUser,
     db: DbSession,
 ) -> None:
     _equipment_service(db, current_user).delete_repair_message(
@@ -1408,7 +1413,7 @@ async def delete_equipment_repair_message(
 )
 async def create_equipment_verification_message(
     equipment_id: int,
-    current_user: OperatorUser,
+    current_user: CurrentUser,
     db: DbSession,
     text: str | None = VERIFICATION_MESSAGE_TEXT,
     is_private: bool = VERIFICATION_MESSAGE_IS_PRIVATE,
@@ -1432,7 +1437,7 @@ async def update_equipment_verification_message(
     equipment_id: int,
     message_id: int,
     payload: VerificationMessageUpdateRequest,
-    current_user: OperatorUser,
+    current_user: CurrentUser,
     db: DbSession,
 ) -> VerificationMessageRead:
     message = _equipment_service(db, current_user).update_verification_message(
@@ -1451,7 +1456,7 @@ async def update_equipment_verification_message(
 async def delete_equipment_verification_message(
     equipment_id: int,
     message_id: int,
-    current_user: OperatorUser,
+    current_user: CurrentUser,
     db: DbSession,
 ) -> None:
     _equipment_service(db, current_user).delete_verification_message(

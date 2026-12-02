@@ -1498,7 +1498,7 @@ function RepairQueueRow({
                 </div>
               ) : null}
 
-              {canManage && dialogExpanded ? (
+              {dialogExpanded ? (
                 <form className="border-t border-line px-4 py-4" onSubmit={(event) => void handleCreateMessage(event)}>
                   <AutocompleteTextarea
                     className="form-input min-h-[56px] resize-none overflow-hidden py-3"
@@ -1520,11 +1520,13 @@ function RepairQueueRow({
                   />
 
                   <div className="mt-3 flex justify-end gap-2">
-                    <PrivateNoteToggleButton
-                      active={messageDraftIsPrivate}
-                      disabled={createMessageMutation.isPending}
-                      onClick={() => setMessageDraftIsPrivate((current) => !current)}
-                    />
+                    {canManage ? (
+                      <PrivateNoteToggleButton
+                        active={messageDraftIsPrivate}
+                        disabled={createMessageMutation.isPending}
+                        onClick={() => setMessageDraftIsPrivate((current) => !current)}
+                      />
+                    ) : null}
                     <EmojiPickerButton
                       disabled={createMessageMutation.isPending}
                       onPick={(emoji) =>
@@ -2830,7 +2832,7 @@ function RepairBatchCard({
               </div>
             ) : null}
 
-            {canManage && dialogExpanded ? (
+            {dialogExpanded ? (
               <form className="border-t border-line px-4 py-4" onSubmit={(event) => void handleCreateMessage(event)}>
                 <AutocompleteTextarea
                   className="form-input min-h-[56px] resize-none overflow-hidden py-3"
@@ -2852,11 +2854,13 @@ function RepairBatchCard({
                 />
 
                 <div className="mt-3 flex justify-end gap-2">
-                  <PrivateNoteToggleButton
-                    active={messageDraftIsPrivate}
-                    disabled={createMessageMutation.isPending}
-                    onClick={() => setMessageDraftIsPrivate((current) => !current)}
-                  />
+                  {canManage ? (
+                    <PrivateNoteToggleButton
+                      active={messageDraftIsPrivate}
+                      disabled={createMessageMutation.isPending}
+                      onClick={() => setMessageDraftIsPrivate((current) => !current)}
+                    />
+                  ) : null}
                   <EmojiPickerButton
                     disabled={createMessageMutation.isPending}
                     onPick={(emoji) =>

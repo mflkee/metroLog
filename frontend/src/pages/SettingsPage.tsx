@@ -816,7 +816,7 @@ export function SettingsPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <h4 className="text-base font-semibold">{preset.name}</h4>
                             {preset.isSystem ? (
-                              <span className="rounded-full bg-[var(--accent-muted)] px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+                              <span className="rounded-full bg-[var(--accent-soft)] px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
                                 Системный
                               </span>
                             ) : null}

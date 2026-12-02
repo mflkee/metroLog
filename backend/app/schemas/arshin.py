@@ -29,6 +29,7 @@ class ArshinSearchRequest(BaseModel):
     verification_date: date | None = None
     valid_date: date | None = None
     year: int | None = None
+    max_results: int | None = Field(default=None, ge=1, le=5000)
 
 
 class ArshinSearchResultRead(BaseModel):

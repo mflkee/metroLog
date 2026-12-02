@@ -82,6 +82,7 @@ export type ArshinSearchFilters = {
   verificationDate?: string;
   validDate?: string;
   year?: number | null;
+  maxResults?: number | null;
 };
 
 export type ArshinVriDetail = {
@@ -322,6 +323,9 @@ function buildArshinSearchRequest(filters: ArshinSearchFilters): Record<string, 
   }
   if (typeof filters.year === "number" && Number.isFinite(filters.year)) {
     body.year = filters.year;
+  }
+  if (typeof filters.maxResults === "number" && Number.isFinite(filters.maxResults)) {
+    body.max_results = filters.maxResults;
   }
 
   return body;

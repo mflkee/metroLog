@@ -35,6 +35,7 @@ import { Modal } from "@/components/Modal";
 import { PaginationControls } from "@/components/PaginationControls";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { sortAutocompleteSuggestions } from "@/lib/autocomplete";
 import { extractEsiInternalModuleCandidates, type ESIInternalModuleCandidate } from "@/lib/esiModules";
 import { hasOperatorAccess } from "@/lib/roles";
@@ -151,6 +152,9 @@ const arshinPlaceholderExample = {
 
 const DEFAULT_ARSHIN_PAGE_SIZE = 100;
 const ESI_ARSHIN_PAGE_SIZE = 20;
+/** The backend default is 1000; an explicit "show everything" asks for the ceiling. */
+const ARSHIN_DEFAULT_RESULT_LIMIT = 1000;
+const ARSHIN_FULL_RESULT_LIMIT = 5000;
 
 export function ArshinPage() {
   const token = useAuthStore((state) => state.token);
@@ -165,6 +169,7 @@ export function ArshinPage() {
   const [selectedResultIds, setSelectedResultIds] = useState<string[]>([]);
   const [previewVriId, setPreviewVriId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [fetchAllResults, setFetchAllResults] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addForm, setAddForm] = useState<AddToFolderFormState>(defaultAddToFolderForm);
   const [addSummary, setAddSummary] = useState<AddToFolderResult | null>(null);
@@ -173,8 +178,11 @@ export function ArshinPage() {
   >({});
 
   const activeFilters = useMemo(
-    () => buildSearchFilters(searchForm, registryKind),
-    [registryKind, searchForm],
+    () => ({
+      ...buildSearchFilters(searchForm, registryKind),
+      maxResults: fetchAllResults ? ARSHIN_FULL_RESULT_LIMIT : null,
+    }),
+    [fetchAllResults, registryKind, searchForm],
   );
   const activeFilterCount = useMemo(() => countActiveFilters(activeFilters), [activeFilters]);
   const previewResult = useMemo(
@@ -854,6 +862,14 @@ export function ArshinPage() {
               <button className="btn-secondary btn-primary--compact disabled:opacity-60" type="button" onClick={handleSearchReset}>
                 Очистить фильтры
               </button>
+              <label className="flex items-center gap-2 text-sm text-steel" htmlFor="arshin-fetch-all">
+                <Switch
+                  checked={fetchAllResults}
+                  id="arshin-fetch-all"
+                  onCheckedChange={setFetchAllResults}
+                />
+                Все результаты
+              </label>
               {canAddFromArshin ? (
                 <button
                   className="btn-accent btn-primary--compact disabled:opacity-60"
@@ -885,10 +901,12 @@ export function ArshinPage() {
           </div>
         </form>
 
-        {searchResults.length >= 200 ? (
+        {searchResults.length >= (fetchAllResults ? ARSHIN_FULL_RESULT_LIMIT : ARSHIN_DEFAULT_RESULT_LIMIT) ? (
           <div className="mt-4">
             <span className="toolbar-badge text-[var(--warning)]">
-              Показана первая часть выдачи. Уточни фильтры для более точного списка.
+              {fetchAllResults
+                ? "Выдача уперлась в технический предел. Уточни фильтры, чтобы увидеть остальное."
+                : "Показана первая часть выдачи. Включи «Все результаты» или уточни фильтры."}
             </span>
           </div>
         ) : null}

@@ -473,6 +473,7 @@ export type FetchEquipmentFilters = {
   currentLocationManual?: string | null;
   status?: EquipmentStatus | null;
   equipmentType?: EquipmentType | null;
+  dueWithinDays?: number | null;
   sortKey?: EquipmentSortKey | null;
   sortDirection?: EquipmentSortDirection | null;
 };
@@ -668,6 +669,18 @@ export async function updateEquipment(
       compliance_date: emptyToNull(payload.complianceDate),
       compliance_interval_months: payload.complianceIntervalMonths,
       manual_verification_interval_months: payload.manualVerificationIntervalMonths,
+      ...(payload.siVerification
+        ? {
+            si_verification: {
+              verification_date: payload.siVerification.verificationDate
+                ? normalizeDateForApi(payload.siVerification.verificationDate)
+                : null,
+              valid_date: payload.siVerification.validDate
+                ? normalizeDateForApi(payload.siVerification.validDate)
+                : null,
+            },
+          }
+        : {}),
     },
   });
   return mapEquipment(response);
@@ -1270,6 +1283,9 @@ function buildEquipmentFilterSearchParams(
   }
   if (filters.equipmentType) {
     params.set("equipment_type", filters.equipmentType);
+  }
+  if (typeof filters.dueWithinDays === "number") {
+    params.set("due_within_days", String(filters.dueWithinDays));
   }
   if (filters.sortKey) {
     params.set("sort_key", filters.sortKey);

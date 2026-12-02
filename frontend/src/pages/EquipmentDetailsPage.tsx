@@ -112,6 +112,8 @@ type EquipmentFormState = {
   complianceDate: string;
   complianceIntervalMonths: string;
   manualVerificationIntervalMonths: string;
+  verificationDate: string;
+  validDate: string;
 };
 
 export type RepairFormState = {
@@ -426,6 +428,25 @@ export function EquipmentDetailsPage() {
           form.equipmentType === "SI" && form.manualVerificationIntervalMonths
             ? Number(form.manualVerificationIntervalMonths)
             : null,
+        siVerification:
+          (form.equipmentType === "SI" || form.equipmentType === "ESI")
+          && (form.verificationDate || form.validDate)
+            ? {
+                vriId: null,
+                arshinUrl: null,
+                orgTitle: null,
+                mitNumber: null,
+                mitTitle: null,
+                mitNotation: null,
+                miNumber: null,
+                certificateNumber: null,
+                resultDocnum: null,
+                verificationDate: form.verificationDate || null,
+                validDate: form.validDate || null,
+                rawPayloadJson: null,
+                detailPayloadJson: null,
+              }
+            : null,
       });
     },
     onSuccess: async () => {
@@ -495,6 +516,8 @@ export function EquipmentDetailsPage() {
         manualVerificationIntervalMonths: equipment.manualVerificationIntervalMonths
           ? String(equipment.manualVerificationIntervalMonths)
           : "",
+        verificationDate: toDateInputValue(equipment.siVerification?.verificationDate),
+        validDate: toDateInputValue(equipment.siVerification?.validDate),
       }
     : null;
 
@@ -1864,7 +1887,7 @@ export function EquipmentDetailsPage() {
                     </div>
                     ) : null}
 
-                    {canManage && repairDialogExpanded ? (
+                    {repairDialogExpanded ? (
                       <form className="border-t border-line px-4 py-4" onSubmit={(event) => void handleCreateRepairMessage(event)}>
                         <AutocompleteTextarea
                           ref={repairMessageInputRef}
@@ -1891,13 +1914,15 @@ export function EquipmentDetailsPage() {
                           onRemove={handleRemoveRepairMessageFile}
                         />
                         <div className="mt-3 flex justify-end gap-2">
-                          <PrivateNoteToggleButton
-                            active={repairMessageDraftIsPrivate}
-                            disabled={createRepairMessageMutation.isPending}
-                            onClick={() =>
-                              setRepairMessageDraftIsPrivate((current) => !current)
-                            }
-                          />
+                          {canManage ? (
+                            <PrivateNoteToggleButton
+                              active={repairMessageDraftIsPrivate}
+                              disabled={createRepairMessageMutation.isPending}
+                              onClick={() =>
+                                setRepairMessageDraftIsPrivate((current) => !current)
+                              }
+                            />
+                          ) : null}
                           <EmojiPickerButton
                             disabled={createRepairMessageMutation.isPending}
                             onPick={handleInsertRepairMessageEmoji}
@@ -2221,7 +2246,7 @@ export function EquipmentDetailsPage() {
                     </div>
                     ) : null}
 
-                    {canManage && verificationDialogExpanded ? (
+                    {verificationDialogExpanded ? (
                       <form className="border-t border-line px-4 py-4" onSubmit={(event) => void handleCreateVerificationMessage(event)}>
                         <AutocompleteTextarea
                           ref={verificationMessageInputRef}
@@ -2248,13 +2273,15 @@ export function EquipmentDetailsPage() {
                           onRemove={handleRemoveVerificationMessageFile}
                         />
                         <div className="mt-3 flex justify-end gap-2">
-                          <PrivateNoteToggleButton
-                            active={verificationMessageDraftIsPrivate}
-                            disabled={createVerificationMessageMutation.isPending}
-                            onClick={() =>
-                              setVerificationMessageDraftIsPrivate((current) => !current)
-                            }
-                          />
+                          {canManage ? (
+                            <PrivateNoteToggleButton
+                              active={verificationMessageDraftIsPrivate}
+                              disabled={createVerificationMessageMutation.isPending}
+                              onClick={() =>
+                                setVerificationMessageDraftIsPrivate((current) => !current)
+                              }
+                            />
+                          ) : null}
                           <EmojiPickerButton
                             disabled={createVerificationMessageMutation.isPending}
                             onPick={handleInsertVerificationMessageEmoji}
@@ -4130,6 +4157,42 @@ export function EquipmentDetailsPage() {
                 ) : null}
               </div>
             ) : null}
+            {(form.equipmentType === "SI" || form.equipmentType === "ESI") ? (
+              <div className="grid gap-3 md:grid-cols-2">
+                <label className="block text-sm text-steel">
+                  Дата поверки
+                  <DateInput
+                    className="form-input form-input--compact"
+                    value={form.verificationDate}
+                    onChange={(value) =>
+                      setForm((current) =>
+                        current ? { ...current, verificationDate: value } : current,
+                      )
+                    }
+                  />
+                  <span className="mt-1 block text-xs text-steel">
+                    Можно поправить вручную: следующее обновление из Аршина заменит дату.
+                  </span>
+                </label>
+                <label className="block text-sm text-steel">
+                  Действительно до
+                  <DateInput
+                    className="form-input form-input--compact"
+                    value={form.validDate}
+                    onChange={(value) =>
+                      setForm((current) =>
+                        current ? { ...current, validDate: value } : current,
+                      )
+                    }
+                  />
+                  {form.manualVerificationIntervalMonths ? (
+                    <span className="mt-1 block text-xs text-steel">
+                      Рассчитывается от даты поверки по ручному межповерочному интервалу.
+                    </span>
+                  ) : null}
+                </label>
+              </div>
+            ) : null}
             {(form.equipmentType === "IO" || form.equipmentType === "VO") ? (
               <div className="grid gap-3 md:grid-cols-2">
                 <label className="block text-sm text-steel">
@@ -4486,6 +4549,12 @@ export function getTodayDateInputValue(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+/** An ISO datetime or date as the `YYYY-MM-DD` value the DateInput works with. */
+export function toDateInputValue(value: string | null | undefined): string {
+  const match = (value ?? "").match(/^(\d{4}-\d{2}-\d{2})/);
+  return match?.[1] ?? "";
 }
 
 export function formatBooleanLabel(value: boolean | null): string | null {

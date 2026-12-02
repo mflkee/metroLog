@@ -8,6 +8,7 @@ import {
   dashboardWidgetRowLimit,
   defaultDashboardLayout,
   defaultDashboardWidgetOrder,
+  formatUpcomingDueLabel,
   isCheckExpired,
   isCondensedWidget,
   isDashboardDragEnabled,
@@ -27,6 +28,18 @@ function siDevice(validDate: string | null, status = "IN_WORK") {
     status,
   } as Parameters<typeof isCheckExpired>[0];
 }
+
+describe("formatUpcomingDueLabel", () => {
+  it("names the check when the deadline is already past", () => {
+    expect(formatUpcomingDueLabel(-3, "Поверка")).toBe("Просрочено: поверка");
+    expect(formatUpcomingDueLabel(-1, "Аттестация")).toBe("Просрочено: аттестация");
+  });
+
+  it("keeps the day counter while the date is ahead", () => {
+    expect(formatUpcomingDueLabel(14, "Поверка")).toBe("14 дн.");
+    expect(formatUpcomingDueLabel(0, "Поверка")).toBe("сегодня");
+  });
+});
 
 describe("isCheckExpired", () => {
   it("flags a device whose verification date has passed", () => {

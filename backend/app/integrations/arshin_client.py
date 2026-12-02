@@ -12,7 +12,12 @@ from app.core.config import settings
 from app.schemas.arshin import ArshinRegistryKind
 
 DEFAULT_ARSHIN_ROWS = 100
-DEFAULT_ARSHIN_MAX_RESULTS = 200
+# A filter query to FGIS can match thousands of records. 200 was the old invisible ceiling and
+# metrologists kept asking for "the rest of the list"; 1000 covers the practical working set while
+# still bounding the number of upstream pages. The UI can ask for more explicitly, up to
+# MAX_ARSHIN_RESULTS.
+DEFAULT_ARSHIN_MAX_RESULTS = 1000
+MAX_ARSHIN_RESULTS = 5000
 
 # Arshin throttles aggressive clients (HTTP 429) and occasionally returns
 # transient 408/5xx responses, so those (plus transport errors) are retried with

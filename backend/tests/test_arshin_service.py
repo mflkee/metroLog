@@ -3,7 +3,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from app.integrations.arshin_client import ArshinClient
+from app.integrations.arshin_client import DEFAULT_ARSHIN_MAX_RESULTS, ArshinClient
 from app.schemas.arshin import (
     ArshinESIDetailRequest,
     ArshinRegistryKind,
@@ -34,7 +34,7 @@ async def test_esi_search_falls_back_to_vri_when_mieta_is_forbidden(
 
         assert registry_kind == ArshinRegistryKind.SI
         assert params["mit_number"] == "73828-19"
-        assert max_results == 200
+        assert max_results == DEFAULT_ARSHIN_MAX_RESULTS
 
         return [
             {

@@ -85,6 +85,8 @@ class TaskChecklistItemUpdateRequest(BaseModel):
 class TaskCreateRequest(BaseModel):
     # Optional: when it is omitted the folder is taken from the attached equipment.
     folder_id: int | None = None
+    # Optional: when omitted, the object is taken from equipment that shares one.
+    object_name: str | None = Field(default=None, max_length=255)
     title: str = Field(min_length=1, max_length=255)
     description: str | None = None
     status: TaskStatus = TaskStatus.NEW
@@ -113,6 +115,14 @@ class TaskCreateRequest(BaseModel):
         stripped = value.strip()
         return stripped or None
 
+    @field_validator("object_name")
+    @classmethod
+    def _strip_object_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
     @field_validator("kind")
     @classmethod
     def _strip_kind(cls, value: str | None) -> str | None:
@@ -130,6 +140,7 @@ class TaskCreateRequest(BaseModel):
 class TaskUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
+    object_name: str | None = Field(default=None, max_length=255)
     status: TaskStatus | None = None
     priority: TaskPriority | None = None
     kind: str | None = Field(default=None, max_length=128)
@@ -158,6 +169,14 @@ class TaskUpdateRequest(BaseModel):
         stripped = value.strip()
         return stripped or None
 
+    @field_validator("object_name")
+    @classmethod
+    def _strip_optional_object_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
     @field_validator("tags")
     @classmethod
     def _validate_optional_tags(cls, value: list[str] | None) -> list[str] | None:
@@ -170,6 +189,7 @@ class TaskRead(BaseModel):
     id: int
     folder_id: int | None = None
     folder_name: str | None = None
+    object_name: str | None = None
     title: str
     description: str | None
     status: TaskStatus
@@ -195,6 +215,7 @@ class TaskListItemRead(BaseModel):
     id: int
     folder_id: int | None = None
     folder_name: str | None = None
+    object_name: str | None = None
     title: str
     status: TaskStatus
     priority: TaskPriority

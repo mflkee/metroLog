@@ -66,6 +66,9 @@ class Task(Base):
         nullable=True,
         index=True,
     )
+    # The object the task is about (`equipment.object_name`). Optional: it can be derived from
+    # the linked equipment, but a task about an object as a whole may have no instruments.
+    object_name: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[TaskStatus] = mapped_column(

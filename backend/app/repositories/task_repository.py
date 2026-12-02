@@ -80,6 +80,7 @@ class TaskRepository:
         hidden_folder_ids: set[int] | None = None,
         viewer_user_id: int | None = None,
         folder_id: int | None = None,
+        object_name: str | None = None,
         statuses: list[TaskStatus] | None = None,
         priorities: list[TaskPriority] | None = None,
         kind: str | None = None,
@@ -123,6 +124,11 @@ class TaskRepository:
 
         if folder_id is not None:
             statement = statement.where(Task.folder_id == folder_id)
+
+        if object_name:
+            # The values come from the picker, so an exact match is enough. `lower()` would not
+            # fold Cyrillic in the SQLite test database anyway.
+            statement = statement.where(Task.object_name == object_name.strip())
 
         if statuses:
             statement = statement.where(Task.status.in_(statuses))
@@ -208,6 +214,7 @@ class TaskRepository:
         hidden_folder_ids: set[int] | None = None,
         viewer_user_id: int | None = None,
         folder_id: int | None = None,
+        object_name: str | None = None,
         statuses: list[TaskStatus] | None = None,
         priorities: list[TaskPriority] | None = None,
         kind: str | None = None,
@@ -229,6 +236,7 @@ class TaskRepository:
             hidden_folder_ids=hidden_folder_ids,
             viewer_user_id=viewer_user_id,
             folder_id=folder_id,
+            object_name=object_name,
             statuses=statuses,
             priorities=priorities,
             kind=kind,

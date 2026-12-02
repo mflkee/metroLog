@@ -435,7 +435,7 @@ SemVer `MAJOR.MINOR.PATCH`. **Единый источник** — `version` в
 - `equipment_esi_composition_entries` — 1:N with `equipment` (ESI). `module_kind` (`INTERNAL`/`EXTERNAL`), `vri_id`, `measurement_limit`, `sort_order`, certificate fields.
 
 **Tasks**
-- `tasks` — id, `folder_id` (**nullable**: taken from the linked equipment when it lives in one folder), title, description, status, priority, kind, tags, `due_date`, `board_order` (manual place in a board column, **shared** by everybody; `null` = never reordered, so it sorts after the explicitly placed tasks of its column), author, `completed_at`.
+- `tasks` — id, `folder_id` (**nullable**: taken from the linked equipment when it lives in one folder), `object_name` (**nullable**: the object the task is about; explicit, or inherited when all linked equipment shares one object), title, description, status, priority, kind, tags, `due_date`, `board_order` (manual place in a board column, **shared** by everybody; `null` = never reordered, so it sorts after the explicitly placed tasks of its column), author, `completed_at`.
 - `task_participants` — (`task_id`, `user_id`, role `RESPONSIBLE`/`ASSIGNEE`/`OBSERVER`), unique per role so the responsible may also be an assignee; plus `task_equipment`, `task_checklist_items`, `task_messages` + message attachments, `task_attachments`, `task_subscriptions`, `task_reminder_log`.
 - Visibility: the folder scope plus everything the viewer is part of — the author and any participant read their task whatever folder it lives in (an invitation outranks the folder); everybody else stays scoped, and a folder-less task is otherwise operators-only. Mutation is allowed to operators, the author and `RESPONSIBLE`/`ASSIGNEE` (exposed as `can_mutate`).
 

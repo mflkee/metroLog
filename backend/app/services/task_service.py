@@ -170,6 +170,24 @@ class TaskService:
             return next(iter(folders))
         return None
 
+    def _resolve_task_object(self, object_name: str | None, equipment_items: list) -> str | None:
+        """The object a task is about: the explicit one, else the single object of its equipment.
+
+        An object is a free-text label on the instrument, so only an unambiguous shared value is
+        inherited; equipment from several objects leaves the task without an object.
+        """
+        if object_name is not None:
+            normalized = object_name.strip()
+            return normalized or None
+        names = {
+            item.object_name.strip()
+            for item in equipment_items
+            if item.object_name and item.object_name.strip()
+        }
+        if len(names) == 1:
+            return next(iter(names))
+        return None
+
     def _can_mutate(self, task: Task, user: User | None) -> bool:
         """Operators (MKAIR and above), the author and the RESPONSIBLE/ASSIGNEE participants.
 
@@ -314,6 +332,7 @@ class TaskService:
             id=task.id,
             folder_id=task.folder_id,
             folder_name=folder.name if folder is not None else None,
+            object_name=task.object_name,
             title=task.title,
             description=task.description,
             status=task.status,
@@ -348,6 +367,7 @@ class TaskService:
             id=task.id,
             folder_id=task.folder_id,
             folder_name=folder_name,
+            object_name=task.object_name,
             title=task.title,
             status=task.status,
             priority=task.priority,
@@ -377,6 +397,7 @@ class TaskService:
         self,
         *,
         folder_id: int | None = None,
+        object_name: str | None = None,
         statuses: list[TaskStatus] | None = None,
         priorities: list[TaskPriority] | None = None,
         kind: str | None = None,
@@ -399,6 +420,7 @@ class TaskService:
             hidden_folder_ids=self._hidden_folder_ids(),
             viewer_user_id=getattr(self.access_user, "id", None),
             folder_id=folder_id,
+            object_name=object_name,
             statuses=statuses,
             priorities=priorities,
             kind=kind,
@@ -543,6 +565,7 @@ class TaskService:
 
         task = Task(
             folder_id=folder_id,
+            object_name=self._resolve_task_object(payload.object_name, equipment_items),
             title=payload.title,
             description=payload.description,
             status=payload.status,
@@ -590,10 +613,13 @@ class TaskService:
         fields = payload.model_fields_set
         previous_status = task.status
 
+        object_was_explicit = "object_name" in fields
         if "title" in fields and payload.title is not None:
             task.title = payload.title
         if "description" in fields:
             task.description = payload.description
+        if object_was_explicit:
+            task.object_name = self._resolve_task_object(payload.object_name, [])
         if "status" in fields and payload.status is not None:
             task.status = payload.status
             # A task that changed column loses its place in the old column's queue and joins the new
@@ -636,6 +662,8 @@ class TaskService:
                 # A task that never had a folder picks up the one its equipment lives in; one that
                 # already has a folder keeps it, so it never silently disappears from a view.
                 task.folder_id = self._resolve_task_folder(None, equipment_items)
+            if not object_was_explicit and task.object_name is None:
+                task.object_name = self._resolve_task_object(None, equipment_items)
 
         self._record_event(
             action="task_updated",

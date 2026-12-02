@@ -8,6 +8,7 @@ describe("mapTask", () => {
       id: 1,
       folder_id: 2,
       folder_name: "Папка",
+      object_name: null,
       title: "Проверить прибор",
       description: null,
       status: "IN_PROGRESS",

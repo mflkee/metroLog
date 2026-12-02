@@ -772,6 +772,89 @@ async def test_folder_of_a_task_follows_its_equipment(client: AsyncClient, db_en
 
 
 @pytest.mark.anyio
+async def test_task_object_is_explicit_or_inherited_from_one_equipment_object(
+    client: AsyncClient,
+    db_engine,
+) -> None:
+    email, password = bootstrap_admin(db_engine)
+    admin = await login_user(client, email=email, password=password)
+    headers = {"Authorization": f"Bearer {admin['access_token']}"}
+    admin_id = (await current_user(client, admin["access_token"]))["id"]
+
+    folder = await create_folder(client, admin["access_token"], "Задачи: объекты")
+
+    async def create_item(name: str, object_name: str) -> dict:
+        response = await client.post(
+            "/api/v1/equipment",
+            headers=headers,
+            json={
+                "folder_id": folder["id"],
+                "object_name": object_name,
+                "equipment_type": "OTHER",
+                "name": name,
+                "status": "IN_WORK",
+            },
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    item_a = await create_item("Прибор А", "Объект А")
+    item_b = await create_item("Прибор Б", "Объект Б")
+
+    inherited = await client.post(
+        "/api/v1/tasks",
+        headers=headers,
+        json={
+            "title": "По прибору объекта А",
+            "responsible_user_id": admin_id,
+            "equipment_ids": [item_a["id"]],
+        },
+    )
+    assert inherited.status_code == 201, inherited.text
+    assert inherited.json()["object_name"] == "Объект А"
+
+    explicit = await client.post(
+        "/api/v1/tasks",
+        headers=headers,
+        json={
+            "title": "Задача по объекту Б",
+            "object_name": "Объект Б",
+            "responsible_user_id": admin_id,
+        },
+    )
+    assert explicit.status_code == 201, explicit.text
+    assert explicit.json()["object_name"] == "Объект Б"
+
+    mixed = await client.post(
+        "/api/v1/tasks",
+        headers=headers,
+        json={
+            "title": "По двум объектам",
+            "responsible_user_id": admin_id,
+            "equipment_ids": [item_a["id"], item_b["id"]],
+        },
+    )
+    assert mixed.status_code == 201, mixed.text
+    assert mixed.json()["object_name"] is None
+
+    filtered = await client.get(
+        "/api/v1/tasks",
+        headers=headers,
+        params={"object_name": "Объект А"},
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert [item["title"] for item in filtered.json()["items"]] == ["По прибору объекта А"]
+
+    cleared = await client.patch(
+        f"/api/v1/tasks/{explicit.json()['id']}",
+        headers=headers,
+        json={"object_name": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["object_name"] is None
+
+
+@pytest.mark.anyio
 async def test_folderless_task_is_visible_to_its_people(client: AsyncClient, db_engine) -> None:
     email, password = bootstrap_admin(db_engine)
     admin = await login_user(client, email=email, password=password)

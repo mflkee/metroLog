@@ -11,6 +11,7 @@ function task(
     id,
     folderId: 1,
     folderName: "Ленск",
+    objectName: null,
     title: `Задача ${id}`,
     status,
     priority,

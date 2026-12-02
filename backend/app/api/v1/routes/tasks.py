@@ -89,6 +89,7 @@ async def list_tasks(
     db: DbSession,
     current_user: CurrentUser,
     folder_id: Annotated[int | None, Query()] = None,
+    object_name: Annotated[str | None, Query()] = None,
     status_filter: Annotated[list[TaskStatus] | None, Query(alias="status")] = None,
     priority: Annotated[list[TaskPriority] | None, Query()] = None,
     kind: Annotated[str | None, Query()] = None,
@@ -105,6 +106,7 @@ async def list_tasks(
 ) -> TaskPageRead:
     return _service(db, current_user).list_tasks(
         folder_id=folder_id,
+        object_name=object_name,
         statuses=status_filter,
         priorities=priority,
         kind=kind,

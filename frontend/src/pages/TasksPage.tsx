@@ -17,7 +17,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
-import { fetchEquipmentFolders } from "@/api/equipment";
+import { fetchEquipmentFolderSuggestions, fetchEquipmentFolders } from "@/api/equipment";
 import {
   TASK_PRIORITY_LABELS,
   TASK_STATUSES,
@@ -32,6 +32,7 @@ import {
   type TaskStatus,
 } from "@/api/tasks";
 import { fetchMentionUsers } from "@/api/users";
+import { AutocompleteInput } from "@/components/AutocompleteInput";
 import { AutocompleteTextarea } from "@/components/AutocompleteTextarea";
 import { Select } from "@/components/ui/select";
 import { DateInput } from "@/components/DateInput";
@@ -62,7 +63,9 @@ function TaskCard({ task }: { task: TaskListItem }) {
           {TASK_PRIORITY_LABELS[task.priority]}
         </span>
       </div>
-      <p className="mt-1 text-xs text-steel">{task.folderName ?? "Без папки"}</p>
+      <p className="mt-1 text-xs text-steel">
+        {[task.objectName, task.folderName].filter(Boolean).join(" · ") || "Без папки"}
+      </p>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-steel">
         <span className={task.isOverdue ? "text-[color:var(--danger-text)]" : ""}>
           Срок: {formatTaskDate(task.dueDate)}
@@ -220,6 +223,7 @@ export function TasksPage() {
 
   const [view, setView] = useState<"board" | "list">("board");
   const [folderId, setFolderId] = useState<number | null>(null);
+  const [objectName, setObjectName] = useState("");
   const [statuses, setStatuses] = useState<TaskStatus[]>([]);
   const [priority, setPriority] = useState<TaskPriority | "">("");
   const [overdueOnly, setOverdueOnly] = useState(false);
@@ -238,9 +242,30 @@ export function TasksPage() {
     queryFn: () => fetchEquipmentFolders(token),
     enabled: Boolean(token),
   });
+  const objectSuggestionsQuery = useQuery({
+    queryKey: [
+      "task-object-suggestions",
+      folderId ?? "all",
+      (foldersQuery.data ?? []).map((folder) => folder.id).join(","),
+    ],
+    queryFn: async () => {
+      const folderIds = folderId
+        ? [folderId]
+        : (foldersQuery.data ?? []).map((folder) => folder.id);
+      if (!folderIds.length) {
+        return [];
+      }
+      const suggestions = await Promise.all(
+        folderIds.map((id) => fetchEquipmentFolderSuggestions(token, id)),
+      );
+      return Array.from(new Set(suggestions.flatMap((item) => item.objectNames))).sort();
+    },
+    enabled: Boolean(token) && (folderId !== null || Boolean(foldersQuery.data?.length)),
+  });
   const filters: TaskListFilters = useMemo(
     () => ({
       folderId,
+      objectName: objectName.trim() || null,
       statuses,
       priorities: priority ? [priority] : [],
       assigneeUserId: mine && currentUser ? currentUser.id : null,
@@ -249,7 +274,7 @@ export function TasksPage() {
       sort: view === "board" ? "board" : "due",
       limit: 200,
     }),
-    [folderId, statuses, priority, mine, currentUser, overdueOnly, query, view],
+    [folderId, objectName, statuses, priority, mine, currentUser, overdueOnly, query, view],
   );
 
   const tasksQuery = useQuery({
@@ -458,7 +483,7 @@ export function TasksPage() {
       />
 
       <div className="space-y-3 rounded-2xl border border-line p-3">
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <label className="block text-sm text-steel">
             Поиск
             <input
@@ -480,6 +505,16 @@ export function TasksPage() {
                 })),
               ]}
               value={folderId === null ? "" : String(folderId)}
+            />
+          </label>
+          <label className="block text-sm text-steel">
+            Объект
+            <AutocompleteInput
+              className="form-input"
+              placeholder="Все объекты"
+              suggestions={objectSuggestionsQuery.data ?? []}
+              value={objectName}
+              onChange={setObjectName}
             />
           </label>
           <label className="block text-sm text-steel">
@@ -582,6 +617,7 @@ export function TasksPage() {
               <tr>
                 <th className="px-3 py-2">Задача</th>
                 <th className="px-3 py-2">Папка</th>
+                <th className="px-3 py-2">Объект</th>
                 <th className="px-3 py-2">Статус</th>
                 <th className="px-3 py-2">Приоритет</th>
                 <th className="px-3 py-2">Ответственный</th>
@@ -598,6 +634,7 @@ export function TasksPage() {
                     </Link>
                   </td>
                   <td className="px-3 py-2 text-steel">{task.folderName ?? "—"}</td>
+                  <td className="px-3 py-2 text-steel">{task.objectName ?? "—"}</td>
                   <td className="px-3 py-2">
                     <StatusBadge tone={TASK_STATUS_TONES[task.status]}>
                       {TASK_STATUS_LABELS[task.status]}
@@ -656,6 +693,7 @@ function CreateTaskModal({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [folderId, setFolderId] = useState<number | null>(defaultFolderId);
+  const [objectName, setObjectName] = useState("");
   const [responsibleUserId, setResponsibleUserId] = useState<string>("");
   const [priority, setPriority] = useState<TaskPriority>("NORMAL");
   const [dueDate, setDueDate] = useState("");
@@ -672,6 +710,13 @@ function CreateTaskModal({
     }
   }, [defaultFolderId, open]);
 
+  const objectSuggestionsQuery = useQuery({
+    queryKey: ["equipment-folder-suggestions", "task-create", folderId ?? "none"],
+    queryFn: () => fetchEquipmentFolderSuggestions(token, folderId ?? 0),
+    enabled: open && folderId !== null,
+  });
+  const objectSuggestions = objectSuggestionsQuery.data?.objectNames ?? [];
+
   const mentionSuggestions = useMemo(
     () => buildMentionSuggestionOptions(usersQuery.data ?? []),
     [usersQuery.data],
@@ -681,6 +726,7 @@ function CreateTaskModal({
     mutationFn: () =>
       createTask(token, {
         folderId,
+        objectName: objectName.trim() || null,
         title: title.trim(),
         description: description.trim() || null,
         priority,
@@ -693,6 +739,7 @@ function CreateTaskModal({
     onSuccess: () => {
       setTitle("");
       setDescription("");
+      setObjectName("");
       setDueDate("");
       setAssigneeIds([]);
       setObserverIds([]);
@@ -734,6 +781,18 @@ function CreateTaskModal({
           onConfirm={(items) => {
             setEquipmentIds(items.map((item) => item.id));
             setPickedEquipment(items);
+            // If every picked instrument belongs to the same object, the task is about that
+            // object; a mixed selection leaves the field for the user to fill.
+            const objects = Array.from(
+              new Set(
+                items
+                  .map((item) => item.objectName?.trim() ?? "")
+                  .filter((name) => name.length > 0),
+              ),
+            );
+            if (objects.length === 1) {
+              setObjectName(objects[0]);
+            }
             setEquipmentOpen(false);
           }}
         />
@@ -770,6 +829,19 @@ function CreateTaskModal({
           />
           <span className="block text-xs text-steel">
             Если приборы выбраны, папка определяется по ним; здесь её можно задать заранее.
+          </span>
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs uppercase tracking-wide text-steel">Объект</span>
+          <AutocompleteInput
+            className="form-input"
+            placeholder={folderId === null ? "Выбери папку или введи объект" : "Например: СИКН 1520"}
+            suggestions={objectSuggestions}
+            value={objectName}
+            onChange={setObjectName}
+          />
+          <span className="block text-xs text-steel">
+            Можно не заполнять: если все приборы из одного объекта, он подставится сам.
           </span>
         </label>
         <div className="grid gap-3 sm:grid-cols-3">

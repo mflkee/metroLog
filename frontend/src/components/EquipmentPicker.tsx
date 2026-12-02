@@ -16,6 +16,7 @@ export type PickedEquipment = {
   id: number;
   label: string;
   hint?: string;
+  objectName?: string | null;
 };
 
 type EquipmentPickerProps = {
@@ -87,11 +88,17 @@ export function EquipmentPicker({
   const total = equipmentQuery.data?.total ?? 0;
   const pickedIds = useMemo(() => new Set(picked.map((item) => item.id)), [picked]);
 
-  function describe(item: { name: string; modification: string | null; serialNumber: string | null }) {
+  function describe(item: {
+    name: string;
+    modification: string | null;
+    serialNumber: string | null;
+    objectName: string | null;
+  }) {
     return {
       id: 0,
       label: `${item.name}${item.modification ? ` · ${item.modification}` : ""}`,
       hint: item.serialNumber ? `зав. № ${item.serialNumber}` : undefined,
+      objectName: item.objectName,
     };
   }
 

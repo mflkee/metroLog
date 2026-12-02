@@ -29,7 +29,9 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from "@/api/tasks";
+import { fetchEquipmentFolderSuggestions } from "@/api/equipment";
 import { fetchMentionUsers } from "@/api/users";
+import { AutocompleteInput } from "@/components/AutocompleteInput";
 import {
   AutocompleteTextarea,
   type AutocompleteTextareaHandle,
@@ -97,6 +99,7 @@ export function TaskDetailsPage() {
   const currentUserId = currentUser?.id ?? null;
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const [objectDraft, setObjectDraft] = useState("");
   const [checklistLabel, setChecklistLabel] = useState("");
   const [messageText, setMessageText] = useState("");
   const [messagePrivate, setMessagePrivate] = useState(false);
@@ -137,6 +140,14 @@ export function TaskDetailsPage() {
     queryFn: () => fetchMentionUsers(token),
     enabled: Boolean(token),
   });
+  const objectSuggestionsQuery = useQuery({
+    queryKey: ["equipment-folder-suggestions", "task-details", taskQuery.data?.folderId ?? "none"],
+    queryFn: () => fetchEquipmentFolderSuggestions(token, taskQuery.data?.folderId ?? 0),
+    enabled: Boolean(token && taskQuery.data?.folderId),
+  });
+  useEffect(() => {
+    setObjectDraft(taskQuery.data?.objectName ?? "");
+  }, [taskQuery.data?.objectName]);
 
   const mentionSuggestions = useMemo(
     () => buildMentionSuggestionOptions(usersQuery.data ?? []),
@@ -172,6 +183,11 @@ export function TaskDetailsPage() {
     // DateInput reports an empty string for a cleared field; the API wants null there.
     mutationFn: (dueDate: string | null) => updateTask(token, taskId, { dueDate }),
     onError: (error) => reportError("Не удалось изменить срок.", error),
+    onSuccess: refreshTask,
+  });
+  const objectMutation = useMutation({
+    mutationFn: (objectName: string | null) => updateTask(token, taskId, { objectName }),
+    onError: (error) => reportError("Не удалось изменить объект.", error),
     onSuccess: refreshTask,
   });
   const checklistAdd = useMutation({
@@ -332,7 +348,7 @@ export function TaskDetailsPage() {
       </Link>
       <PageHeader
         title={task.title}
-        description={`${task.folderName ?? "Без папки"} · приоритет ${TASK_PRIORITY_LABELS[task.priority].toLowerCase()} · автор ${task.createdByDisplayName}`}
+        description={`${[task.objectName ? `объект ${task.objectName}` : null, task.folderName ?? "Без папки"].filter(Boolean).join(" · ")} · приоритет ${TASK_PRIORITY_LABELS[task.priority].toLowerCase()} · автор ${task.createdByDisplayName}`}
         actions={
           <div className="flex items-center gap-2">
             <button
@@ -392,6 +408,30 @@ export function TaskDetailsPage() {
                 }))}
                 value={task.priority}
               />
+              <label className="flex items-center gap-2 text-sm text-steel">
+                Объект
+                <AutocompleteInput
+                  aria-label="Объект"
+                  className="form-input form-input--compact"
+                  disabled={!canMutate}
+                  placeholder="Не выбран"
+                  suggestions={objectSuggestionsQuery.data?.objectNames ?? []}
+                  value={objectDraft}
+                  onBlur={() => {
+                    const next = objectDraft.trim() || null;
+                    if (next !== (task.objectName ?? null)) {
+                      objectMutation.mutate(next);
+                    }
+                  }}
+                  onChange={setObjectDraft}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+              </label>
               <label className="flex items-center gap-2 text-sm text-steel">
                 Срок
                 <DateInput

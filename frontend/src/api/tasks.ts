@@ -33,6 +33,7 @@ export type Task = {
   id: number;
   folderId: number | null;
   folderName: string | null;
+  objectName: string | null;
   title: string;
   description: string | null;
   status: TaskStatus;
@@ -59,6 +60,7 @@ export type TaskListItem = {
   id: number;
   folderId: number | null;
   folderName: string | null;
+  objectName: string | null;
   title: string;
   status: TaskStatus;
   priority: TaskPriority;
@@ -117,6 +119,7 @@ export type TaskAttachment = {
 
 export type TaskListFilters = {
   folderId?: number | null;
+  objectName?: string | null;
   statuses?: TaskStatus[];
   priorities?: TaskPriority[];
   responsibleUserId?: number | null;
@@ -132,6 +135,7 @@ export type TaskListFilters = {
 export type TaskCreatePayload = {
   /** Omitted in the UI: the API takes the folder from the attached equipment. */
   folderId?: number | null;
+  objectName?: string | null;
   title: string;
   description?: string | null;
   priority?: TaskPriority;
@@ -147,6 +151,7 @@ export type TaskCreatePayload = {
 export type TaskUpdatePayload = {
   title?: string;
   description?: string | null;
+  objectName?: string | null;
   status?: TaskStatus;
   priority?: TaskPriority;
   kind?: string | null;
@@ -211,6 +216,7 @@ type RawTask = {
   id: number;
   folder_id: number | null;
   folder_name: string | null;
+  object_name: string | null;
   title: string;
   description: string | null;
   status: TaskStatus;
@@ -236,6 +242,7 @@ type RawTaskListItem = {
   id: number;
   folder_id: number | null;
   folder_name: string | null;
+  object_name: string | null;
   title: string;
   status: TaskStatus;
   priority: TaskPriority;
@@ -323,6 +330,7 @@ export function mapTask(raw: RawTask): Task {
     id: raw.id,
     folderId: raw.folder_id,
     folderName: raw.folder_name,
+    objectName: raw.object_name,
     title: raw.title,
     description: raw.description,
     status: raw.status,
@@ -350,6 +358,7 @@ function mapTaskListItem(raw: RawTaskListItem): TaskListItem {
     id: raw.id,
     folderId: raw.folder_id,
     folderName: raw.folder_name,
+    objectName: raw.object_name,
     title: raw.title,
     status: raw.status,
     priority: raw.priority,
@@ -405,6 +414,7 @@ function mapAttachment(raw: RawAttachment): TaskAttachment {
 function buildListQuery(filters: TaskListFilters): string {
   const params = new URLSearchParams();
   if (filters.folderId) params.set("folder_id", String(filters.folderId));
+  if (filters.objectName?.trim()) params.set("object_name", filters.objectName.trim());
   for (const status of filters.statuses ?? []) params.append("status", status);
   for (const priority of filters.priorities ?? []) params.append("priority", priority);
   if (filters.responsibleUserId) params.set("responsible_user_id", String(filters.responsibleUserId));
@@ -443,6 +453,7 @@ export async function createTask(token: string, payload: TaskCreatePayload): Pro
     token,
     body: {
       folder_id: payload.folderId ?? null,
+      object_name: payload.objectName ?? null,
       title: payload.title,
       description: payload.description ?? null,
       priority: payload.priority ?? "NORMAL",
@@ -466,6 +477,7 @@ export async function updateTask(
   const body: Record<string, unknown> = {};
   if (payload.title !== undefined) body.title = payload.title;
   if (payload.description !== undefined) body.description = payload.description;
+  if (payload.objectName !== undefined) body.object_name = payload.objectName;
   if (payload.status !== undefined) body.status = payload.status;
   if (payload.priority !== undefined) body.priority = payload.priority;
   if (payload.kind !== undefined) body.kind = payload.kind;

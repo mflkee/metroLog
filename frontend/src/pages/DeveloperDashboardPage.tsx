@@ -35,20 +35,23 @@ export function DeveloperDashboardPage() {
   const summaryCards = useMemo(() => buildSummaryCards(users), [users]);
   const onlineUsers = useMemo(() => users.filter((user) => isOnline(user.lastSeenAt)), [users]);
   const roleDistribution = useMemo(() => buildRoleDistribution(users), [users]);
-  const usersByLastLogin = useMemo(
-    () => [...users].sort((left, right) => compareDates(right.lastLoginAt, left.lastLoginAt)),
+  // The monitoring queue is about who is still working in the system, not who signed in once:
+  // a user who signed in a week ago but works every day must stay above a user who logged in
+  // yesterday and left. `lastSeenAt` is refreshed by any authenticated request.
+  const usersByLastActivity = useMemo(
+    () => [...users].sort((left, right) => compareDates(right.lastSeenAt, left.lastSeenAt)),
     [users],
   );
-  const visibleUsersByLastLogin = useMemo(
-    () => usersByLastLogin.filter((user) => matchesUserSearch(user, usersSearchQuery)),
-    [usersByLastLogin, usersSearchQuery],
+  const visibleUsersByLastActivity = useMemo(
+    () => usersByLastActivity.filter((user) => matchesUserSearch(user, usersSearchQuery)),
+    [usersByLastActivity, usersSearchQuery],
   );
 
   return (
     <section className="space-y-6">
       <PageHeader
         title="Панель мониторинга"
-        description="Служебная панель администратора для быстрого контроля активности пользователей, последних входов и текущего онлайн-статуса."
+        description="Служебная панель администратора для быстрого контроля активности пользователей, последних действий и текущего онлайн-статуса."
       />
 
       {usersQuery.isLoading ? <p className="text-sm text-steel">Собираем служебную статистику...</p> : null}
@@ -142,9 +145,10 @@ export function DeveloperDashboardPage() {
           <div>
             <section className="tone-parent overflow-hidden rounded-3xl border border-line shadow-panel">
               <div className="border-b border-line px-5 py-4">
-                <h2 className="text-lg font-semibold text-ink">Пользователи и входы</h2>
+                <h2 className="text-lg font-semibold text-ink">Пользователи и активность</h2>
                 <p className="mt-1 text-sm text-steel">
-                  Таблица показывает, кто давно не заходил, кто еще не входил и кто активен прямо сейчас.
+                  Сортировка — по последней активности: кто давно не проявлял себя, тот ниже, даже
+                  если когда-то заходил. Вход показан отдельной колонкой для справки.
                 </p>
                 <label className="mt-4 block text-sm text-steel">
                   Поиск по пользователям
@@ -171,8 +175,8 @@ export function DeveloperDashboardPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleUsersByLastLogin.length ? (
-                      visibleUsersByLastLogin.map((user) => (
+                    {visibleUsersByLastActivity.length ? (
+                      visibleUsersByLastActivity.map((user) => (
                         <tr key={user.id} className="border-t border-line align-top text-ink">
                           <td className="px-5 py-4">
                             <div>
@@ -224,15 +228,15 @@ function buildSummaryCards(users: AuthUser[]): SummaryCard[] {
   const total = users.length;
   const active = users.filter((user) => user.isActive).length;
   const online = users.filter((user) => isOnline(user.lastSeenAt)).length;
-  const neverLoggedIn = users.filter((user) => !user.lastLoginAt).length;
-  const recentLogins = users.filter((user) => isWithinDays(user.lastLoginAt, RECENT_LOGIN_DAYS)).length;
+  const neverActive = users.filter((user) => !user.lastSeenAt).length;
+  const recentActivity = users.filter((user) => isWithinDays(user.lastSeenAt, RECENT_LOGIN_DAYS)).length;
 
   return [
     { label: "Всего пользователей", value: String(total), hint: "Все учетные записи в системе." },
     { label: "Активные", value: String(active), hint: "Учетные записи, которым разрешен вход." },
     { label: "Онлайн сейчас", value: String(online), hint: `Активность за последние ${ONLINE_WINDOW_MINUTES} минут.` },
-    { label: "Ни разу не входили", value: String(neverLoggedIn), hint: "Полезно для контроля новых учетных записей." },
-    { label: "Заходили за 7 дней", value: String(recentLogins), hint: "Показывает живую вовлеченность команды." },
+    { label: "Ни разу не были активны", value: String(neverActive), hint: "Полезно для контроля новых учетных записей." },
+    { label: "Активны за 7 дней", value: String(recentActivity), hint: "Показывает живую вовлеченность команды." },
   ];
 }
 

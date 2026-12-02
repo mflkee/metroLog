@@ -12,6 +12,7 @@ function task(overrides: Partial<TaskListItem> = {}): TaskListItem {
     id: 1,
     folderId: 1,
     folderName: "Ленск",
+    objectName: null,
     title: "Замена датчика",
     status: "IN_PROGRESS",
     priority: "HIGH",

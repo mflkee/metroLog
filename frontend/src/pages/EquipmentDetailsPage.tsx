@@ -2725,7 +2725,7 @@ export function EquipmentDetailsPage() {
                       )}
                       {canManage ? (
                         <section className="tone-parent rounded-3xl border border-line p-4">
-                          <div className="flex items-start justify-between gap-3">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
                             <div>
                               <h4 className="text-sm font-semibold text-ink">
                                 {equipment.equipmentType === "ESI"
@@ -2734,10 +2734,35 @@ export function EquipmentDetailsPage() {
                               </h4>
                               <p className="mt-1 max-w-[46ch] text-sm text-steel">
                                 {equipment.equipmentType === "ESI"
-                                  ? "Вставь новый номер свидетельства, выбери найденную запись Аршина и подтверди обновление карточки."
-                                  : "Вставь новый номер свидетельства, выбери найденную запись Аршина и подтверди обновление карточки."}
+                                  ? "Проверь Аршин автоматически или вставь новый номер свидетельства, выбери найденную запись и подтверди обновление карточки."
+                                  : "Проверь Аршин автоматически или вставь новый номер свидетельства, выбери найденную запись и подтверди обновление карточки."}
                               </p>
                             </div>
+                            <button
+                              className="btn-secondary btn-sm inline-flex items-center gap-2 disabled:opacity-60"
+                              disabled={
+                                !equipment.folderId
+                                || !equipment.siVerification
+                                || equipment.excludeFromArshinRefresh
+                                || startSiRefreshMutation.isPending
+                              }
+                              type="button"
+                              onClick={() => {
+                                setSiRefreshError(null);
+                                setSiRefreshApplyMessage(null);
+                                void startSiRefreshMutation.mutateAsync();
+                              }}
+                            >
+                              <Icon
+                                className={
+                                  startSiRefreshMutation.isPending
+                                    ? "h-4 w-4 animate-spin"
+                                    : "h-4 w-4"
+                                }
+                                name="refresh"
+                              />
+                              {equipment.equipmentType === "ESI" ? "Обновить ЭСИ" : "Обновить СИ"}
+                            </button>
                           </div>
                           <form className="mt-4 flex items-start gap-2" onSubmit={(event) => void handleSearchSiRefresh(event)}>
                             <input

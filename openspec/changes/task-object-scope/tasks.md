@@ -12,4 +12,4 @@
 - [x] 2.3 Edit the object on the task card with suggestions from the task folder.
 - [x] 2.4 Carry `object_name` through the equipment picker so the create dialog can inherit it.
 - [x] 2.5 Update the user guide and `AGENTS.md`.
-- [ ] 3.1 Release `0.17.0` and verify on Stage/Prod.
+- [x] 3.1 Release `0.17.0` and verify on Stage/Prod.

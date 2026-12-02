@@ -134,7 +134,7 @@ Folder scoping is enforced via `users.allowed_folder_ids` (JSON list). `ADMINIST
 | `app/api/v1/routes/arshin.py` | Arshin proxy endpoints. |
 | `app/api/v1/routes/health.py` | Liveness + readiness (DB + Redis). |
 | `app/api/v1/routes/stats.py` | `/stats/summary`, `/stats/equipment`, `/stats/verifications` — агрегаты с учётом прав на папки. |
-| `alembic/versions/` | 62 migrations. |
+| `alembic/versions/` | 67 migrations. |
 
 ### Frontend (`frontend/`)
 | File | Purpose |

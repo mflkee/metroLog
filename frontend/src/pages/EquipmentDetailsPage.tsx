@@ -4,7 +4,7 @@ import { SIListSection, SIReferenceTableRow, SIReferenceTableSection, SISection 
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getArshinErrorMessage } from "@/api/arshin";
 import {
@@ -45,7 +45,12 @@ import {
   type VerificationFlowMode,
   supportsVerification,
   uploadEquipmentCommentDraftAttachment,
-  updateEquipment } from "@/api/equipment";
+  updateEquipment,
+  applyFolderRefreshRows,
+  fetchFolderRefreshTaskDetails,
+  pickFolderRefreshCandidate,
+  startFolderRefreshTask,
+  type EquipmentFolderRefreshRow } from "@/api/equipment";
 import { AutocompleteInput } from "@/components/AutocompleteInput";
 import {
   AutocompleteTextarea,
@@ -58,6 +63,7 @@ import { DeleteConfirmModal } from "@/components/DeleteConfirmModal";
 import { EmojiPickerButton } from "@/components/EmojiPickerButton";
 import { Icon } from "@/components/Icon";
 import { IconActionButton } from "@/components/icon-action-button";
+import { FolderRefreshCandidatePicker } from "@/components/FolderRefreshCandidatePicker";
 import { useEquipmentDetailsQueries } from "@/hooks/useEquipmentDetailsQueries";
 import { useEquipmentComments } from "@/hooks/useEquipmentComments";
 import { useEquipmentAttachments } from "@/hooks/useEquipmentAttachments";
@@ -65,7 +71,13 @@ import { useProcessMessages } from "@/hooks/useProcessMessages";
 import { useEquipmentShare } from "@/hooks/useEquipmentShare";
 import { useEquipmentArshinEsi } from "@/hooks/useEquipmentArshinEsi";
 import { useEquipmentProcessActions } from "@/hooks/useEquipmentProcessActions";
+import { formatDateRu } from "@/lib/dates";
 import { invalidateEquipmentRegistryQueries } from "@/lib/equipmentQueries";
+import {
+  getFolderRefreshRowStatusLabel,
+  getFolderRefreshRowTargetLabel,
+  getFolderRefreshTaskStatusLabel,
+} from "@/lib/equipmentRegistry";
 import { Switch } from "@/components/ui/switch";
 import { MarkdownText } from "@/components/MarkdownText";
 import { Modal } from "@/components/Modal";
@@ -467,6 +479,119 @@ export function EquipmentDetailsPage() {
 
 
 
+
+  const [siRefreshTaskTarget, setSiRefreshTaskTarget] = useState<{
+    folderId: number;
+    taskId: number;
+  } | null>(null);
+  const [siRefreshModalOpen, setSiRefreshModalOpen] = useState(false);
+  const [siRefreshError, setSiRefreshError] = useState<string | null>(null);
+  const [siRefreshApplyMessage, setSiRefreshApplyMessage] = useState<string | null>(null);
+
+  const startSiRefreshMutation = useMutation({
+    mutationFn: () => {
+      if (!equipment?.folderId) {
+        throw new Error("Прибор не привязан к папке.");
+      }
+      if (!isArshinEquipmentType(equipment.equipmentType)) {
+        throw new Error("Обновление из Аршина доступно только для СИ и ЭСИ.");
+      }
+      return startFolderRefreshTask(token ?? "", equipment.folderId, [equipment.id]);
+    },
+    onSuccess: (task) => {
+      if (!equipment?.folderId) {
+        return;
+      }
+      setSiRefreshError(null);
+      setSiRefreshApplyMessage(null);
+      setSiRefreshTaskTarget({ folderId: equipment.folderId, taskId: task.id });
+      setSiRefreshModalOpen(true);
+    },
+    onError: (error) => {
+      setSiRefreshError(
+        error instanceof Error ? error.message : "Не удалось запустить проверку в Аршине.",
+      );
+      setSiRefreshModalOpen(true);
+    },
+  });
+
+  const siRefreshTaskQuery = useQuery({
+    queryKey: [
+      "equipment-si-refresh",
+      siRefreshTaskTarget?.folderId ?? "none",
+      siRefreshTaskTarget?.taskId ?? "none",
+    ],
+    queryFn: () => {
+      if (!siRefreshTaskTarget) {
+        throw new Error("Проверка ещё не запущена.");
+      }
+      return fetchFolderRefreshTaskDetails(
+        token ?? "",
+        siRefreshTaskTarget.folderId,
+        siRefreshTaskTarget.taskId,
+      );
+    },
+    enabled: Boolean(token) && siRefreshTaskTarget !== null && siRefreshModalOpen,
+    refetchInterval: (query) => {
+      const status = query.state.data?.task.status;
+      return status === "PENDING" || status === "PROCESSING" ? 1_500 : false;
+    },
+  });
+
+  const applySiRefreshRowsMutation = useMutation({
+    mutationFn: (rowIds: number[]) => {
+      if (!siRefreshTaskTarget) {
+        throw new Error("Проверка ещё не запущена.");
+      }
+      return applyFolderRefreshRows(
+        token ?? "",
+        siRefreshTaskTarget.folderId,
+        siRefreshTaskTarget.taskId,
+        rowIds,
+      );
+    },
+    onSuccess: async (result) => {
+      setSiRefreshApplyMessage(
+        result.appliedCount > 0
+          ? "Обновление применено."
+          : result.results[0]?.message ?? "Обновление не применено.",
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["equipment-si-refresh"] }),
+        queryClient.invalidateQueries({ queryKey: ["equipment-details", parsedEquipmentId] }),
+        queryClient.invalidateQueries({ queryKey: ["equipment-item", parsedEquipmentId] }),
+        invalidateEquipmentRegistryQueries(queryClient),
+      ]);
+    },
+    onError: (error) => {
+      setSiRefreshError(
+        error instanceof Error ? error.message : "Не удалось применить обновление.",
+      );
+    },
+  });
+
+  const pickSiRefreshCandidateMutation = useMutation({
+    mutationFn: ({ rowId, vriId }: { rowId: number; vriId: string }) => {
+      if (!siRefreshTaskTarget) {
+        throw new Error("Проверка ещё не запущена.");
+      }
+      return pickFolderRefreshCandidate(
+        token ?? "",
+        siRefreshTaskTarget.folderId,
+        siRefreshTaskTarget.taskId,
+        rowId,
+        vriId,
+      );
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["equipment-si-refresh"] });
+    },
+    onError: (error) => {
+      setSiRefreshError(
+        error instanceof Error ? error.message : "Не удалось выбрать запись Аршина.",
+      );
+    },
+  });
 
   const isAttachmentUploadPending = uploadAttachmentMutation.isPending;
   const triggerAttachmentUpload = uploadAttachmentMutation.mutateAsync;
@@ -1497,6 +1622,37 @@ export function EquipmentDetailsPage() {
                       icon={<Icon className="h-5 w-5" name="verification" />}
                       label="Отправить в поверку"
                       onClick={() => setVerificationModalOpen(true)}
+                    />
+                  ) : null}
+                  {isArshinEquipmentType(equipment.equipmentType) ? (
+                    <IconActionButton
+                      className="icon-action-button--info"
+                      disabled={
+                        !equipment.folderId
+                        || !equipment.siVerification
+                        || equipment.excludeFromArshinRefresh
+                        || startSiRefreshMutation.isPending
+                      }
+                      icon={
+                        <Icon
+                          className={
+                            startSiRefreshMutation.isPending
+                              ? "h-5 w-5 animate-spin"
+                              : "h-5 w-5"
+                          }
+                          name="refresh"
+                        />
+                      }
+                      label={
+                        equipment.equipmentType === "ESI"
+                          ? "Обновить ЭСИ из Аршина"
+                          : "Обновить СИ из Аршина"
+                      }
+                      onClick={() => {
+                        setSiRefreshError(null);
+                        setSiRefreshApplyMessage(null);
+                        void startSiRefreshMutation.mutateAsync();
+                      }}
                     />
                   ) : null}
                   <IconActionButton
@@ -3659,6 +3815,75 @@ export function EquipmentDetailsPage() {
         </form>
       </Modal>
 
+      <Modal
+        description="Проверяем, появилось ли в Аршине новое свидетельство для этого прибора. Старое свидетельство останется, пока обновление не подтверждено."
+        open={siRefreshModalOpen}
+        size="xl"
+        title={
+          equipment?.equipmentType === "ESI"
+            ? "Обновление ЭСИ из Аршина"
+            : "Обновление СИ из Аршина"
+        }
+        onClose={() => setSiRefreshModalOpen(false)}
+      >
+        <div className="space-y-4">
+          {siRefreshError ? (
+            <p className="text-sm text-[var(--danger-text)]">{siRefreshError}</p>
+          ) : null}
+          {siRefreshApplyMessage ? (
+            <p className="rounded-2xl border border-line bg-[var(--accent-soft)] px-4 py-3 text-sm text-ink">
+              {siRefreshApplyMessage}
+            </p>
+          ) : null}
+
+          {startSiRefreshMutation.isPending || siRefreshTaskQuery.isLoading ? (
+            <p className="text-sm text-steel">Запускаем проверку в Аршине...</p>
+          ) : null}
+
+          {siRefreshTaskQuery.data?.task ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="font-semibold text-ink">
+                  {getFolderRefreshTaskStatusLabel(siRefreshTaskQuery.data.task.status)}
+                </span>
+                <span className="text-steel">{siRefreshTaskQuery.data.task.progress}%</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-[var(--accent-soft)]">
+                <div
+                  className="h-full rounded-full bg-[var(--accent)] transition-all"
+                  style={{ width: `${siRefreshTaskQuery.data.task.progress}%` }}
+                />
+              </div>
+              {siRefreshTaskQuery.data.task.errorMessage ? (
+                <p className="text-sm text-[var(--danger-text)]">
+                  {siRefreshTaskQuery.data.task.errorMessage}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {siRefreshTaskQuery.data?.rows.map((row) => (
+            <SiRefreshResultRow
+              key={row.id}
+              row={row}
+              applyPending={applySiRefreshRowsMutation.isPending}
+              pickPending={pickSiRefreshCandidateMutation.isPending}
+              onApply={() => applySiRefreshRowsMutation.mutate([row.id])}
+              onPick={(vriId) =>
+                pickSiRefreshCandidateMutation.mutate({ rowId: row.id, vriId })
+              }
+            />
+          ))}
+
+          {siRefreshTaskQuery.data?.task.status === "COMPLETED"
+          && siRefreshTaskQuery.data.rows.length === 0 ? (
+            <p className="text-sm text-steel">
+              Для этого прибора нет записи, которую можно проверить в Аршине.
+            </p>
+          ) : null}
+        </div>
+      </Modal>
+
       {esiCompositionPreview ? (
         <Modal
           description={
@@ -4473,6 +4698,78 @@ function formatDateTime(value: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(value));
+}
+
+function SiRefreshResultRow({
+  row,
+  applyPending,
+  pickPending,
+  onApply,
+  onPick,
+}: {
+  row: EquipmentFolderRefreshRow;
+  applyPending: boolean;
+  pickPending: boolean;
+  onApply: () => void;
+  onPick: (vriId: string) => void;
+}) {
+  const canApply =
+    (row.status === "UPDATED" || row.status === "UPDATED_UNCERTAIN")
+    && !(row.serialAmbiguous && !row.pickedCandidateVriId);
+  const statusTone =
+    row.status === "UPDATED"
+      ? "text-[var(--success)]"
+      : row.status === "UPDATED_UNCERTAIN"
+        ? "text-[var(--warning)]"
+        : row.status === "ERROR"
+          ? "text-[var(--danger-text)]"
+          : "text-steel";
+
+  return (
+    <article className="tone-child space-y-2 rounded-2xl border border-line px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-ink">{getFolderRefreshRowTargetLabel(row)}</p>
+          <p className={`mt-1 text-xs font-semibold ${statusTone}`}>
+            {getFolderRefreshRowStatusLabel(row.status)}
+          </p>
+        </div>
+        {canApply ? (
+          <button
+            className="btn-primary btn-sm disabled:opacity-60"
+            disabled={applyPending}
+            type="button"
+            onClick={onApply}
+          >
+            {applyPending ? "Применяем..." : "Применить"}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="grid gap-2 text-xs text-steel sm:grid-cols-2">
+        <div>
+          Сейчас: {row.currentCertificateNumber ?? "—"}
+          {row.currentValidDate ? ` · до ${formatDateRu(row.currentValidDate)}` : ""}
+        </div>
+        <div>
+          В Аршине: {row.matchedCertificateNumber ?? "—"}
+          {row.matchedValidDate ? ` · до ${formatDateRu(row.matchedValidDate)}` : ""}
+        </div>
+      </div>
+
+      {row.notes ? <p className="text-xs text-steel">{row.notes}</p> : null}
+      {row.serialAmbiguous && !row.pickedCandidateVriId ? (
+        <p className="text-xs font-semibold text-[var(--warning)]">
+          Заводской номер есть у нескольких приборов — выберите, чей это сертификат.
+        </p>
+      ) : null}
+      <FolderRefreshCandidatePicker
+        pending={pickPending}
+        row={row}
+        onPick={onPick}
+      />
+    </article>
+  );
 }
 
 function formatDateOnly(value: string): string {

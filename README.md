@@ -169,7 +169,7 @@ npm run dev:frontend
 ## Тестирование
 
 ```bash
-# Backend (pytest, 108 тестов)
+# Backend (pytest, 236 тестов)
 npm run test:backend
 
 # Линтеры

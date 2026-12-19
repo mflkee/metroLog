@@ -14,11 +14,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
-from app.models.equipment import Repair
+from app.models.equipment import EquipmentFolderRefreshRowStatus, Repair
 from app.models.user import User, UserRole
 from app.schemas.arshin import ArshinRegistryKind, ArshinSearchResultRead, ArshinVriDetailRead
 from app.schemas.equipment import SIVerificationCreateRequest
 from app.services.arshin_service import ArshinService
+from app.services.equipment_folder_refresh import _map_folder_refresh_row_status
 from app.services.equipment_service import EquipmentService
 from app.services.folder_refresh_matcher import FolderRefreshMatcher, FolderRefreshMatchResult
 from app.services.notification_service import NotificationDeliveryError
@@ -8754,6 +8755,7 @@ async def test_folder_refresh_ambiguous_row_needs_a_picked_candidate(
     assert details_response.status_code == 200
     row = details_response.json()["rows"][0]
     assert row["serial_ambiguous"] is True
+    assert row["status"] == "UPDATED_UNCERTAIN"
     assert [item["vri_id"] for item in row["candidates"]] == [
         "VRI-OWN",
         "VRI-STRANGER",
@@ -8796,6 +8798,8 @@ async def test_folder_refresh_ambiguous_row_needs_a_picked_candidate(
     picked_row = own_pick.json()
     assert picked_row["picked_candidate_vri_id"] == "VRI-OWN"
     assert picked_row["matched_certificate_number"] == own_candidate["certificate_number"]
+    assert picked_row["status"] == "UPDATED"
+    assert picked_row["uncertain_update"] is False
     assert 'ФБУ "ЯКУТСКИЙ ЦСМ"' in picked_row["notes"]
 
     own_apply = await client.post(apply_url, headers=headers, json={"row_ids": [row["id"]]})
@@ -8806,6 +8810,38 @@ async def test_folder_refresh_ambiguous_row_needs_a_picked_candidate(
         refreshed.json()["si_verification"]["certificate_number"]
         == own_candidate["certificate_number"]
     )
+
+
+@pytest.mark.parametrize(
+    ("serial_ambiguous", "expected_status"),
+    [
+        (True, EquipmentFolderRefreshRowStatus.UPDATED_UNCERTAIN),
+        (False, EquipmentFolderRefreshRowStatus.UNCHANGED),
+    ],
+)
+def test_folder_refresh_ambiguous_serial_is_a_question_even_without_a_newer_certificate(
+    serial_ambiguous: bool,
+    expected_status: EquipmentFolderRefreshRowStatus,
+) -> None:
+    match = FolderRefreshMatchResult(
+        found=True,
+        certificate_updated=False,
+        uncertain_update=serial_ambiguous,
+        stage2_successful=True,
+        modification_relaxed=False,
+        notation_relaxed=False,
+        current_certificate_number="С-ТЕК/15-07-2026/1",
+        matched_certificate_number="С-ТЕК/15-07-2026/1",
+        matched_registry_number=None,
+        matched_vri_id="vri-current",
+        matched_arshin_url=None,
+        matched_verification_date=None,
+        matched_valid_date=None,
+        payload=None,
+        serial_ambiguous=serial_ambiguous,
+    )
+
+    assert _map_folder_refresh_row_status(match=match) is expected_status
 
 
 @pytest.mark.anyio

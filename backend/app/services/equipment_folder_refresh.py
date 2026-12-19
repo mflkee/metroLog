@@ -121,15 +121,13 @@ def _map_folder_refresh_row_status(
 ) -> EquipmentFolderRefreshRowStatus:
     if not match.found:
         return EquipmentFolderRefreshRowStatus.NOT_FOUND
-    if created_manually:
-        if match.uncertain_update:
-            return EquipmentFolderRefreshRowStatus.UPDATED_UNCERTAIN
-        return EquipmentFolderRefreshRowStatus.UPDATED
-    if match.certificate_updated:
-        if match.uncertain_update:
-            return EquipmentFolderRefreshRowStatus.UPDATED_UNCERTAIN
-        return EquipmentFolderRefreshRowStatus.UPDATED
-    return EquipmentFolderRefreshRowStatus.UNCHANGED
+    # An ambiguous serial is a question even when the found certificate is the stored one:
+    # the number belongs to several instruments, so the stored record itself may be someone else's.
+    if not (created_manually or match.certificate_updated or match.serial_ambiguous):
+        return EquipmentFolderRefreshRowStatus.UNCHANGED
+    if match.uncertain_update:
+        return EquipmentFolderRefreshRowStatus.UPDATED_UNCERTAIN
+    return EquipmentFolderRefreshRowStatus.UPDATED
 
 
 def _resolve_stored_si_certificate_number(
@@ -369,6 +367,18 @@ class EquipmentFolderRefreshMixin:
         row.matched_payload_json = si_payload.model_dump(mode="json")
         row.picked_candidate_vri_id = si_payload.vri_id
         row.notes = self._build_picked_candidate_note(candidate)
+        current_certificate = _normalize_optional_text(row.current_certificate_number)
+        matched_certificate = _normalize_optional_text(row.matched_certificate_number)
+        if matched_certificate is not None and matched_certificate == current_certificate:
+            row.status = EquipmentFolderRefreshRowStatus.UNCHANGED
+        else:
+            # The operator resolved the ambiguity, so the picked record is no longer a question —
+            # the row must become applicable (and leave the «Без изменений» tab it used to sit in).
+            row.status = EquipmentFolderRefreshRowStatus.UPDATED
+        row.uncertain_update = False
+        task.summary_json = self._build_folder_refresh_summary(
+            rows=self.folder_refresh_rows.list_by_task_id(task_id=task.id)
+        )
         self.session.commit()
         self.session.refresh(row)
         return row

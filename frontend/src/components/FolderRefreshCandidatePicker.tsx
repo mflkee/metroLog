@@ -46,7 +46,7 @@ export function FolderRefreshCandidatePicker({ row, pending = false, onPick }: P
         {row.serialAmbiguous ? `Выбрать прибор (${candidates.length})` : "Список записей Аршина"}
       </button>
       {picked ? (
-        <div className="text-xs text-ink">
+        <div className="tint-success rounded-md px-2 py-1 text-xs text-[var(--success)]">
           Выбрано: <span className="font-semibold">{describe(picked)}</span>
           {picked.certificateNumber ? <span className="font-mono"> · {picked.certificateNumber}</span> : null}
         </div>
@@ -79,12 +79,16 @@ export function FolderRefreshCandidatePicker({ row, pending = false, onPick }: P
               return (
                 <div
                   key={candidate.vriId}
-                  className={isPicked ? "bg-[color:var(--panel-hover)] px-3 py-2" : "px-3 py-2"}
+                  className={isPicked ? "tint-success px-3 py-2" : "px-3 py-2"}
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <div className="text-sm text-ink">
                       {describe(candidate)}
-                      {isPicked ? <span className="ml-2 text-xs font-semibold text-[color:var(--accent)]">выбрано</span> : null}
+                      {isPicked ? (
+                        <span className="ml-2 text-xs font-semibold text-[var(--success)]">
+                          ✓ выбрано
+                        </span>
+                      ) : null}
                       {!isPicked && isMatched ? (
                         <span className="ml-2 text-xs text-steel">предложено поиском</span>
                       ) : null}

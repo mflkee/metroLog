@@ -110,8 +110,13 @@ export function useFolderRefresh({
           : "Не удалось сохранить выбранный прибор.",
       );
     },
-    onSuccess: async () => {
+    onSuccess: async (_pickedRow, input) => {
       setFolderRefreshActionMessage(null);
+      // Choosing a candidate resolves the row, so mark it for applying right away instead of
+      // making the operator hunt for the checkbox afterwards.
+      setSelectedFolderRefreshRowIds((current) =>
+        current.includes(input.rowId) ? current : [...current, input.rowId],
+      );
       await queryClient.invalidateQueries({
         queryKey: [
           "equipment-folder-refresh-task",

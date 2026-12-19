@@ -108,6 +108,11 @@ describe("FolderRefreshCandidatePicker", () => {
 
     expect(screen.getByText(/Выбрано:/)).toBeInTheDocument();
     expect(screen.getByText(/С-АС\/22-09-2026\/565400067/)).toBeInTheDocument();
+    expect(screen.getByText(/Выбрано:/).closest(".tint-success")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Выбрать прибор (2)" }));
+    const pickedMark = screen.getByText("✓ выбрано");
+    expect(pickedMark.closest(".tint-success")).not.toBeNull();
   });
 
   it("renders nothing extra for a row without candidates", () => {

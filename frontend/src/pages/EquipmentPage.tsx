@@ -989,7 +989,11 @@ export function EquipmentPage() {
   const applicableFolderRefreshRowIds = useMemo(
     () =>
       folderRefreshRows
-        .filter((row) => row.status === "UPDATED" || row.status === "UPDATED_UNCERTAIN")
+        .filter(
+          (row) =>
+            (row.status === "UPDATED" || row.status === "UPDATED_UNCERTAIN")
+            && !(row.serialAmbiguous && !row.pickedCandidateVriId),
+        )
         .map((row) => row.id),
     [folderRefreshRows],
   );
@@ -3898,7 +3902,14 @@ async function handleEquipmentSubmit(event: FormEvent<HTMLFormElement>) {
                         && row.matchedRegistryNumber !== row.matchedCertificateNumber,
                       );
                       return (
-                        <tr key={row.id} className="tone-parent align-top text-ink">
+                        <tr
+                          key={row.id}
+                          className={
+                            selectedFolderRefreshRowIds.includes(row.id)
+                              ? "tone-parent align-top text-ink tint-success"
+                              : "tone-parent align-top text-ink"
+                          }
+                        >
                           <td className="border-b border-line px-3 py-2">
                             <input
                               checked={selectedFolderRefreshRowIds.includes(row.id)}
